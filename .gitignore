@@ -1,13 +1,17 @@
 # Gradle files
 .gradle/
 build/
+**/build/
 .kotlin/
 
 # Local configuration file (sdk path, etc)
 local.properties
+secrets.properties
+.env
 
 # Log/OS Files
 *.log
+**/.DS_Store
 
 # Android Studio generated files and folders
 captures/
@@ -33,3 +37,22 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Never commit private model weights, voice samples, embeddings, or generated audio.
+models/**
+voice_samples/**
+speaker_profiles/**
+exports/**
+generated_audio/**
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.wav
+*.flac
+*.m4a
+*.mp3
+*.ogg
+
+# Downloaded, checksum-verified native runtime; fetched by Gradle on first build.
+app/libs/sherpa-onnx-2.0.4.aar
