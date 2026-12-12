@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.syna.voicelab.ui.theme.SynaColors
 
+val LocalSynaHapticsEnabled = staticCompositionLocalOf { true }
+
 @Composable
 fun SynaCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(

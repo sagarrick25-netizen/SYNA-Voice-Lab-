@@ -2,7 +2,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
-        android:name=".SynaApplication"
+        android:name=".app.SynaApplication"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher_foreground"
         android:label="SYNA Voice Lab"
