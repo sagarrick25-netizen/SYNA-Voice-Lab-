@@ -16,6 +16,8 @@ data class ModelManifest(
     val license: String,
     val attribution: String? = null,
     val sourceUrl: String? = null,
+    val sourceArchiveSha256: String? = null,
+    val checksums: Map<String, String> = emptyMap(),
     val supportedLanguages: List<String>,
     val requiresReferenceTranscript: Boolean,
     val sampleRateHz: Int = 24_000,
@@ -68,6 +70,7 @@ data class GenerationRequest(
     val voice: VoiceProfile,
     val referenceTranscript: String? = null,
     val speed: Float = 1.0f,
+    val threadCount: Int = 2,
 )
 
 data class GeneratedSpeech(

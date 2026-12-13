@@ -6,11 +6,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.syna.voicelab.app.SynaApplication
 import com.syna.voicelab.core.audio.WaveFile
+import com.syna.voicelab.core.model.ModelImportPreview
 import com.syna.voicelab.data.db.GenerationEntity
 import com.syna.voicelab.data.db.PronunciationRuleEntity
 import com.syna.voicelab.domain.model.GeneratedSpeech
 import com.syna.voicelab.domain.model.InstalledModel
 import com.syna.voicelab.domain.model.VoiceProfile
+import com.syna.voicelab.engine.DeviceMemorySnapshot
 import com.syna.voicelab.domain.usecase.PronunciationReplacement
 import com.syna.voicelab.domain.usecase.TextProcessing
 import java.io.File
@@ -52,6 +54,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
     private val _speed = MutableStateFlow(1f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
+    private val _importPreview = MutableStateFlow<ModelImportPreview?>(null)
+    val importPreview: StateFlow<ModelImportPreview?> = _importPreview.asStateFlow()
+    private val _memory = MutableStateFlow(container.memoryGuard.snapshot())
+    val memory: StateFlow<DeviceMemorySnapshot> = _memory.asStateFlow()
+    private var pendingImportUri: Uri? = null
 
     init {
         viewModelScope.launch {
@@ -75,11 +82,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSpeed(value: Float) { _speed.value = value.coerceIn(0.7f, 1.4f); container.player.setSpeed(_speed.value) }
     fun dismissMessage() { _message.value = null; _error.value = null }
 
-    fun importModel(uri: Uri) = launchOperation("Importing model package…") {
+    fun inspectModel(uri: Uri) {
+        viewModelScope.launch {
+            if (_busy.value) return@launch
+            _busy.value = true
+            _error.value = null
+            try {
+                val preview = withContext(Dispatchers.IO) { container.modelInstaller.preview(uri) }
+                pendingImportUri = uri
+                _importPreview.value = preview
+                _memory.value = container.memoryGuard.snapshot()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                container.diagnostics.record("MODEL", error.message ?: "Model package inspection failed", error)
+                _error.value = error.message ?: "Unable to inspect the selected model package."
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun confirmImport() {
+        val uri = pendingImportUri
+        pendingImportUri = null
+        _importPreview.value = null
+        if (uri != null) importModel(uri)
+    }
+
+    fun cancelImport() {
+        pendingImportUri = null
+        _importPreview.value = null
+    }
+
+    fun importModel(uri: Uri) = launchOperation("Importing and validating model package…") {
+        _importPreview.value = null
         val model = withContext(Dispatchers.IO) { container.modelInstaller.install(uri) }
         container.repository.saveModel(model)
         if (container.repository.activeModel() == null) container.repository.activateModel(model.manifest.id)
-        _message.value = "${model.manifest.displayName} installed locally."
+        _memory.value = container.memoryGuard.snapshot()
+        _message.value = "${model.manifest.displayName} installed and file-validated locally."
     }
 
     fun activateModel(model: InstalledModel) = launchOperation("Activating model…") {
@@ -131,6 +173,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generate(text: String, referenceTranscript: String) = launchOperation("Generating locally…") {
+        _memory.value = container.memoryGuard.snapshot()
         val model = container.repository.activeModel() ?: error("Install and activate a compatible model first.")
         val voiceId = _selectedVoiceId.value ?: profiles.value.firstOrNull()?.id
             ?: error("Import a voice sample and create a profile first.")
@@ -149,6 +192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 voice = voice,
                 referenceTranscript = transcript,
                 speed = 1.0f,
+                threadCount = settings.value.inferenceThreads,
             ),
         )
         _generated.value = speech
@@ -192,6 +236,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHaptics(enabled: Boolean) = viewModelScope.launch { container.settings.setHaptics(enabled) }
     fun setAutoSaveHistory(enabled: Boolean) = viewModelScope.launch { container.settings.setAutoSaveHistory(enabled) }
     fun setReduceMotion(enabled: Boolean) = viewModelScope.launch { container.settings.setReduceMotion(enabled) }
+    fun setInferenceThreads(count: Int) = viewModelScope.launch {
+        container.settings.setInferenceThreads(count)
+        _message.value = "CPU thread count set to ${count.coerceIn(1, 4)}. The engine reloads on the next generation."
+    }
 
     fun loadDiagnostics() { _diagnostics.value = container.diagnostics.readRecent().ifBlank { "No diagnostic events recorded." } }
     fun clearDiagnostics() { container.diagnostics.clear(); loadDiagnostics(); _message.value = "Diagnostic log cleared." }
@@ -218,6 +266,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 block()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
+            } catch (outOfMemory: OutOfMemoryError) {
+                _memory.value = container.memoryGuard.snapshot()
+                container.diagnostics.record("MEMORY", "Out of memory during operation", outOfMemory)
+                _error.value = "Not enough memory. Close other apps, lower the CPU thread count, and retry with a short sentence."
             } catch (error: Throwable) {
                 container.diagnostics.record("APP", error.message ?: "Operation failed", error)
                 _error.value = error.message ?: "The operation failed."
@@ -230,6 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         container.player.stop()
         container.voiceRecorder.cancel()
+        runCatching { container.engine.releaseNow() }
         super.onCleared()
     }
 }

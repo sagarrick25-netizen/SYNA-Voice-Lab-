@@ -11,6 +11,7 @@ import com.syna.voicelab.core.model.ModelPackageInstaller
 import com.syna.voicelab.core.storage.SettingsStore
 import com.syna.voicelab.data.db.SynaDatabase
 import com.syna.voicelab.data.repository.VoiceRepository
+import com.syna.voicelab.engine.DeviceMemoryGuard
 import com.syna.voicelab.engine.VoiceCloningEngine
 import kotlinx.serialization.json.Json
 
@@ -26,6 +27,7 @@ class AppContainer(context: Context) {
     val modelInstaller = ModelPackageInstaller(context, json)
     val settings = SettingsStore(context)
     val diagnostics = DiagnosticsManager(context)
-    val engine = VoiceCloningEngine()
+    val memoryGuard = DeviceMemoryGuard(context)
+    val engine = VoiceCloningEngine(memoryGuard)
     val player = PcmAudioPlayer()
 }

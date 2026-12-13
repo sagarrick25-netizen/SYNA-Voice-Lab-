@@ -103,6 +103,8 @@ fun SynaApp(viewModel: MainViewModel) {
     val recordedUri by viewModel.recordedUri.collectAsState()
     val selectedLanguage by viewModel.selectedLanguage.collectAsState()
     val speed by viewModel.speed.collectAsState()
+    val importPreview by viewModel.importPreview.collectAsState()
+    val memory by viewModel.memory.collectAsState()
     val selected = remember { androidx.compose.runtime.mutableStateOf(Destination.VOICE_LAB) }
     val snackbar = remember { SnackbarHostState() }
     val density = LocalDensity.current
@@ -194,13 +196,16 @@ fun SynaApp(viewModel: MainViewModel) {
                                 onDelete = viewModel::deletePronunciationRule,
                             )
                             Destination.MODELS -> ModelCenterScreen(
-                                models = models, busy = busy,
-                                onImport = viewModel::importModel, onActivate = viewModel::activateModel, onDelete = viewModel::deleteModel,
+                                models = models, busy = busy, importPreview = importPreview, memory = memory,
+                                inferenceThreads = settings.inferenceThreads,
+                                onInspectModel = viewModel::inspectModel, onConfirmImport = viewModel::confirmImport,
+                                onCancelImport = viewModel::cancelImport,
+                                onActivate = viewModel::activateModel, onDelete = viewModel::deleteModel,
                             )
                             Destination.SETTINGS -> SettingsScreen(
                                 settings = settings, diagnostics = diagnostics,
                                 onHaptics = viewModel::setHaptics, onAutoSave = viewModel::setAutoSaveHistory,
-                                onReduceMotion = viewModel::setReduceMotion,
+                                onReduceMotion = viewModel::setReduceMotion, onInferenceThreads = viewModel::setInferenceThreads,
                                 onLoadDiagnostics = viewModel::loadDiagnostics, onClearDiagnostics = viewModel::clearDiagnostics,
                                 onClearHistory = viewModel::clearHistory, onClearCache = viewModel::clearCache,
                             )

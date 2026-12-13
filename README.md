@@ -18,10 +18,18 @@ A Kotlin-native, offline-first Android workstation for consent-based, reference-
 
 The first adapter targets sherpa-onnx `OfflineTts`:
 
-- PocketTTS: reference audio is required; a reference transcript is not required. Upstream lists English, French, German, Portuguese, Italian and Spanish.
+- PocketTTS: reference audio is required; a reference transcript is not required. This phase ships and tests the English INT8 package only. Upstream lists additional languages, but they are not enabled here.
 - ZipVoice: reference audio and its matching transcript are both required. Upstream model weights are marked CC-BY-NC; commercial use needs separate license clearance.
 
-The engine API accepts `GenerationConfig.referenceAudio`, `referenceSampleRate`, and optional `referenceText`. See `docs/MODEL_EVALUATION.md` and `docs/MODEL_SETUP.md` before installing a model. The initial candidate models do not establish Hindi, Bengali, or Tamil support; those languages remain unavailable until a compatible reference-conditioned model is evaluated and packaged.
+The engine API accepts `GenerationConfig.referenceAudio`, `referenceSampleRate`, and optional `referenceText`. English PocketTTS uses the official example values `numSteps = 5`, `temperature = 0.7`, and `chunk_size = 15`, with a configurable CPU thread count (default 2). See `docs/MODEL_SETUP.md`, `docs/MODEL_LICENSE_REPORT.md`, and `docs/DEVICE_TEST_PLAN_OPPO_K14X.md` before installing a model. The initial candidate models do not establish Hindi, Bengali, or Tamil support; those languages remain unavailable until a compatible reference-conditioned model is evaluated and packaged.
+
+Prepare the English package locally with the shell-only script; it verifies the official archive SHA-256 and writes per-file checksums into `syna-model.json`:
+
+```bash
+sh scripts/prepare-pockettts-model.sh
+```
+
+The generated `models/syna-pockettts-english.zip` and all model weights are excluded from Git.
 
 ## Build
 

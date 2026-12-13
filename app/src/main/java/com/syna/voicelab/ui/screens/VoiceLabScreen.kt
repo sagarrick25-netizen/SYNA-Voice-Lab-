@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -47,9 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.syna.voicelab.core.model.ModelPackageContract
 import com.syna.voicelab.data.db.GenerationEntity
 import com.syna.voicelab.domain.model.GeneratedSpeech
 import com.syna.voicelab.domain.model.InstalledModel
+import com.syna.voicelab.domain.model.TtsEngineType
 import com.syna.voicelab.domain.model.VoiceProfile
 import com.syna.voicelab.ui.components.PrimaryAction
 import com.syna.voicelab.ui.components.RealWaveform
@@ -59,6 +62,7 @@ import com.syna.voicelab.ui.components.StatusPill
 import com.syna.voicelab.ui.components.SynaCard
 import com.syna.voicelab.ui.components.VoiceOrb
 import com.syna.voicelab.ui.theme.SynaColors
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,6 +82,22 @@ fun VoiceLabScreen(
     var languageMenu by remember { mutableStateOf(false) }
     val activeModel = models.firstOrNull { it.isActive }
     val activeVoice = profiles.firstOrNull { it.id == selectedVoiceId } ?: profiles.firstOrNull()
+    val modelReady = activeModel?.let { model ->
+        runCatching {
+            ModelPackageContract.requiredPaths(model.manifest).all { relative ->
+                File(model.directoryPath, relative).let { it.isFile && it.length() > 0 }
+            }
+        }.getOrDefault(false)
+    } == true
+    val referenceReady = activeVoice?.let { File(it.samplePath).isFile } == true
+    val pocketReferenceTooLong = activeModel?.manifest?.engine == TtsEngineType.POCKET &&
+        (activeVoice?.durationMs ?: 0L) > 10_000L
+    val referenceUsable = referenceReady && !pocketReferenceTooLong
+    val referenceStatus = when {
+        !referenceReady -> "Reference audio: MISSING"
+        pocketReferenceTooLong -> "Reference audio: TOO LONG (${(activeVoice?.durationMs ?: 0L) / 1000}s)"
+        else -> "Reference audio: READY"
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri -> if (uri != null) onExport(uri) }
 
     LazyColumn(
@@ -91,7 +111,7 @@ fun VoiceLabScreen(
                     Text("Your voice. Your device.", color = SynaColors.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("Reference-conditioned speech generation", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
-                StatusPill(if (activeModel != null) "MODEL READY" else "SETUP REQUIRED", good = activeModel != null)
+                StatusPill(if (modelReady) "MODEL READY" else "SETUP REQUIRED", good = modelReady)
             }
         }
         item {
@@ -101,6 +121,22 @@ fun VoiceLabScreen(
                         Text("ACTIVE VOICE", color = SynaColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                         Text(activeVoice?.displayName ?: "No voice profile", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
                         Text(activeVoice?.let { "${it.languageCode.uppercase()} · ${it.durationMs / 1000}s reference" } ?: "Import a reference sample to begin", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            referenceStatus,
+                            color = if (referenceUsable) SynaColors.Success else SynaColors.Warning,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        if (referenceReady) {
+                            Text(
+                                if (pocketReferenceTooLong) {
+                                    "PocketTTS accepts at most 10 seconds of reference audio. This clip will be rejected; import a shorter English sample."
+                                } else {
+                                    "Use clear English reference audio. PocketTTS accepts clips of 10 seconds or less."
+                                },
+                                color = if (pocketReferenceTooLong) SynaColors.Warning else SynaColors.Muted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                     TextButton(onClick = onGoToStudio) { Text("Manage", color = SynaColors.Cyan) }
                 }
@@ -110,6 +146,12 @@ fun VoiceLabScreen(
                         Text("ACTIVE MODEL", color = SynaColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                         Text(activeModel?.manifest?.displayName ?: "No model installed", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
                         Text(activeModel?.manifest?.engine?.name?.lowercase()?.replaceFirstChar(Char::uppercase) ?: "Import a compatible model package", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (modelReady) "Model files: VALIDATED" else "Model files: NOT READY",
+                            color = if (modelReady) SynaColors.Success else SynaColors.Warning,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        activeModel?.manifest?.notes?.let { Text(it, color = SynaColors.Muted, style = MaterialTheme.typography.labelSmall) }
                     }
                     TextButton(onClick = onGoToModels) { Text("Models", color = SynaColors.Cyan) }
                 }
@@ -119,7 +161,16 @@ fun VoiceLabScreen(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 VoiceOrb(active = busy)
                 Spacer(Modifier.height(2.dp))
-                StatusPill(if (busy) "GENERATING ON DEVICE" else if (activeModel != null && activeVoice != null) "READY FOR LOCAL INFERENCE" else "WAITING FOR SETUP", good = !busy && activeModel != null && activeVoice != null)
+                StatusPill(
+                    when {
+                        busy -> "GENERATING ON DEVICE"
+                        !modelReady -> "WAITING FOR SETUP"
+                        pocketReferenceTooLong -> "REFERENCE TOO LONG"
+                        referenceUsable -> "READY FOR LOCAL INFERENCE"
+                        else -> "WAITING FOR SETUP"
+                    },
+                    good = !busy && modelReady && referenceUsable,
+                )
                 Text("No audio leaves this device during inference.", color = SynaColors.Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
             }
         }
@@ -182,10 +233,19 @@ fun VoiceLabScreen(
                     text = if (busy) "Generating…" else "Generate voice",
                     onClick = { onGenerate(script, referenceTranscript) },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy && activeModel != null && activeVoice != null && script.isNotBlank(),
+                    enabled = !busy && modelReady && referenceUsable && script.isNotBlank(),
                 )
-                if (activeModel == null || activeVoice == null) {
-                    Text("Setup required: import a compatible model and a consented voice sample.", color = SynaColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                if (busy) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = SynaColors.Cyan, trackColor = SynaColors.SurfaceElevated)
+                    Text("Generating locally in the background. Cancelling the screen or leaving the app stops the request.", color = SynaColors.Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                if (!modelReady || !referenceReady) {
+                    Text("Setup required: install and activate the English PocketTTS package, then import a consented reference voice.", color = SynaColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                } else if (pocketReferenceTooLong) {
+                    Text("This reference clip is longer than 10 seconds. Import a shorter English sample in Voice Studio; the app rejects the clip instead of silently trimming it.", color = SynaColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                } else if (generated == null) {
+                    Text("First run: generate one short sentence, listen to the output, then try a longer script on this 4 GB device.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
                 }
             }
         }

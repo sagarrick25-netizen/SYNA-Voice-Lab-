@@ -35,7 +35,7 @@ import com.syna.voicelab.ui.theme.SynaColors
 fun SettingsScreen(
     settings: AppSettings, diagnostics: String,
     onHaptics: (Boolean) -> Unit, onAutoSave: (Boolean) -> Unit,
-    onReduceMotion: (Boolean) -> Unit,
+    onReduceMotion: (Boolean) -> Unit, onInferenceThreads: (Int) -> Unit,
     onLoadDiagnostics: () -> Unit, onClearDiagnostics: () -> Unit,
     onClearHistory: () -> Unit, onClearCache: () -> Unit,
 ) {
@@ -54,8 +54,28 @@ fun SettingsScreen(
         item {
             SynaCard {
                 Text("Language and voice", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
-                Text("Interface localization is not yet enabled in this build.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
-                Text("TTS language availability is controlled by the active model manifest, not the Android interface language.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                Text("This phase supports English PocketTTS only. TTS language availability is controlled by the active model manifest, not the Android interface language.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        item {
+            SynaCard {
+                Text("Inference performance", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "CPU threads: ${settings.inferenceThreads}. Two threads is recommended for a 4 GB phone. " +
+                        "Higher values may increase speed, memory use and heat; the engine reloads on the next generation.",
+                    color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (1..4).forEach { count ->
+                        TextButton(onClick = { onInferenceThreads(count) }, modifier = Modifier.weight(1f)) {
+                            Text(
+                                "$count",
+                                color = if (settings.inferenceThreads == count) SynaColors.Cyan else SynaColors.Text,
+                                fontWeight = if (settings.inferenceThreads == count) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
             }
         }
         item {

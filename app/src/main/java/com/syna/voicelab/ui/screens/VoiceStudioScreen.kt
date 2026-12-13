@@ -91,7 +91,7 @@ fun VoiceStudioScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Reference sample", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
-                        Text("WAV, MP3, OGG or FLAC where the Android decoder supports it. 3–30 seconds.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("WAV, MP3, OGG or FLAC where the Android decoder supports it. 3–30 seconds (PocketTTS requires 10 seconds or less).", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
                     }
                     StatusPill("ON DEVICE", good = true)
                 }

@@ -40,6 +40,8 @@ google-services.json
 
 # Never commit private model weights, voice samples, embeddings, or generated audio.
 models/**
+syna-pockettts-english.zip
+*.tar.bz2
 voice_samples/**
 speaker_profiles/**
 exports/**
