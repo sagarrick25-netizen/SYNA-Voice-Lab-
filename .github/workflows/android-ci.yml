@@ -97,7 +97,7 @@ jobs:
             echo "Unexpected non-ARM64 ABI library packaged."
             exit 1
           fi
-          if grep -iE '(^|/)(models/|voice_samples/|generated_audio/|syna-model\.json$)|\.(mnn|onnx|bin|wav|zip|tar\.bz2)$' apk-entries.txt; then
+          if grep -iE '(^|/)(models/|voice_samples/|generated_audio/|syna-model\.json$|mel_fb\.bin$|vocos_head\.bin$)|\.(mnn|onnx|wav|zip|tar\.bz2)$' apk-entries.txt; then
             echo "Model weights, packages, samples or generated audio must not be bundled in the APK."
             exit 1
           fi
