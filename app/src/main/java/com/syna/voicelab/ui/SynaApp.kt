@@ -1,6 +1,5 @@
 package com.syna.voicelab.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -11,23 +10,27 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -53,23 +56,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import com.syna.voicelab.ui.components.StatusPill
+import com.syna.voicelab.domain.model.LanguageRouting
 import com.syna.voicelab.ui.components.LocalSynaHapticsEnabled
+import com.syna.voicelab.ui.components.StatusPill
 import com.syna.voicelab.ui.screens.ModelCenterScreen
 import com.syna.voicelab.ui.screens.PronunciationLabScreen
 import com.syna.voicelab.ui.screens.SettingsScreen
@@ -102,9 +100,12 @@ fun SynaApp(viewModel: MainViewModel) {
     val recording by viewModel.recording.collectAsState()
     val recordedUri by viewModel.recordedUri.collectAsState()
     val selectedLanguage by viewModel.selectedLanguage.collectAsState()
+    val hinglishOptIn by viewModel.hinglishOptIn.collectAsState()
     val speed by viewModel.speed.collectAsState()
+    val progress by viewModel.progress.collectAsState()
     val importPreview by viewModel.importPreview.collectAsState()
     val memory by viewModel.memory.collectAsState()
+    val engineStatus by viewModel.engineStatus.collectAsState()
     val selected = remember { androidx.compose.runtime.mutableStateOf(Destination.VOICE_LAB) }
     val snackbar = remember { SnackbarHostState() }
     val density = LocalDensity.current
@@ -115,7 +116,11 @@ fun SynaApp(viewModel: MainViewModel) {
         if (!value.isNullOrBlank()) snackbar.showSnackbar(value)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(SynaColors.Background, Color(0xFF0B1420), SynaColors.Background)))) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(SynaColors.Background, Color(0xFF0B1420), SynaColors.Background)),
+        ),
+    ) {
         val wide = maxWidth >= 840.dp
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -125,6 +130,8 @@ fun SynaApp(viewModel: MainViewModel) {
                 AppHeader(
                     title = selected.value.title,
                     activeModel = models.firstOrNull { it.isActive },
+                    selectedLanguage = selectedLanguage,
+                    engineStatusLoaded = engineStatus.loaded,
                 )
             },
             bottomBar = {
@@ -159,68 +166,120 @@ fun SynaApp(viewModel: MainViewModel) {
                 }
                 Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     CompositionLocalProvider(LocalSynaHapticsEnabled provides settings.hapticsEnabled) {
-                    Box(Modifier.widthIn(max = if (wide) 1_100.dp else Dp.Unspecified).fillMaxSize()) {
-                        AnimatedContent(
-                            targetState = selected.value,
-                            label = "SYNA destination transition",
-                            transitionSpec = {
-                                if (settings.reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                                else if (targetState == Destination.SETTINGS || initialState == Destination.SETTINGS) {
-                                    (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { it / 4 } + fadeOut())
-                                } else {
-                                    (slideInHorizontally { it / 10 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 10 } + fadeOut())
+                        Box(Modifier.widthIn(max = if (wide) 1_100.dp else Dp.Unspecified).fillMaxSize()) {
+                            AnimatedContent(
+                                targetState = selected.value,
+                                label = "SYNA destination transition",
+                                transitionSpec = {
+                                    if (settings.reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                                    else if (targetState == Destination.SETTINGS || initialState == Destination.SETTINGS) {
+                                        (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { it / 4 } + fadeOut())
+                                    } else {
+                                        (slideInHorizontally { it / 10 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 10 } + fadeOut())
+                                    }
+                                },
+                            ) { destination ->
+                                when (destination) {
+                                    Destination.VOICE_LAB -> VoiceLabScreen(
+                                        models = models,
+                                        profiles = profiles,
+                                        history = history,
+                                        generated = generated,
+                                        busy = busy,
+                                        progress = progress,
+                                        selectedVoiceId = selectedVoiceId,
+                                        selectedLanguage = selectedLanguage,
+                                        hinglishOptIn = hinglishOptIn,
+                                        speed = speed,
+                                        engineStatus = engineStatus,
+                                        memory = memory,
+                                        onVoiceSelected = viewModel::selectVoice,
+                                        onLanguageSelected = viewModel::selectLanguage,
+                                        onHinglishOptIn = viewModel::setHinglishOptIn,
+                                        onGenerate = viewModel::generate,
+                                        onCancel = viewModel::cancelOperation,
+                                        onPlay = viewModel::playGenerated,
+                                        onPause = viewModel::pausePlayback,
+                                        onStop = viewModel::stopPlayback,
+                                        onSpeedChange = viewModel::setSpeed,
+                                        onExport = viewModel::exportGenerated,
+                                        onGoToStudio = { selected.value = Destination.STUDIO },
+                                        onGoToModels = { selected.value = Destination.MODELS },
+                                    )
+                                    Destination.STUDIO -> VoiceStudioScreen(
+                                        profiles = profiles,
+                                        selectedLanguage = selectedLanguage,
+                                        activeVoiceId = selectedVoiceId,
+                                        recording = recording,
+                                        recordedUri = recordedUri,
+                                        engineStatus = engineStatus,
+                                        memory = memory,
+                                        onLanguageSelected = viewModel::selectLanguage,
+                                        onImport = viewModel::importVoice,
+                                        onSetActive = viewModel::selectVoice,
+                                        onRename = viewModel::renameVoice,
+                                        onDelete = viewModel::deleteVoice,
+                                        onStartRecording = viewModel::startRecording,
+                                        onStopRecording = viewModel::stopRecording,
+                                        onConsumeRecordedUri = viewModel::consumeRecordedUri,
+                                    )
+                                    Destination.PRONUNCIATION -> PronunciationLabScreen(
+                                        rules = rules,
+                                        selectedLanguage = selectedLanguage,
+                                        onAdd = viewModel::addPronunciationRule,
+                                        onToggle = viewModel::togglePronunciationRule,
+                                        onDelete = viewModel::deletePronunciationRule,
+                                    )
+                                    Destination.MODELS -> ModelCenterScreen(
+                                        models = models,
+                                        busy = busy,
+                                        importPreview = importPreview,
+                                        memory = memory,
+                                        inferenceThreads = settings.inferenceThreads,
+                                        lowMemoryMode = settings.lowMemoryMode,
+                                        dhvaaniSteps = settings.dhvaaniSteps,
+                                        engineStatus = engineStatus,
+                                        onInspectModel = viewModel::inspectModel,
+                                        onConfirmImport = viewModel::confirmImport,
+                                        onCancelImport = viewModel::cancelImport,
+                                        onActivate = viewModel::activateModel,
+                                        onDelete = viewModel::deleteModel,
+                                        onUnloadEngine = viewModel::unloadEngine,
+                                    )
+                                    Destination.SETTINGS -> SettingsScreen(
+                                        settings = settings,
+                                        diagnostics = diagnostics,
+                                        engineStatus = engineStatus,
+                                        memory = memory,
+                                        onHaptics = viewModel::setHaptics,
+                                        onAutoSave = viewModel::setAutoSaveHistory,
+                                        onReduceMotion = viewModel::setReduceMotion,
+                                        onInferenceThreads = viewModel::setInferenceThreads,
+                                        onLowMemoryMode = viewModel::setLowMemoryMode,
+                                        onDhvaaniSteps = viewModel::setDhvaaniSteps,
+                                        onUnloadEngine = viewModel::unloadEngine,
+                                        onLoadDiagnostics = viewModel::loadDiagnostics,
+                                        onClearDiagnostics = viewModel::clearDiagnostics,
+                                        onClearHistory = viewModel::clearHistory,
+                                        onClearCache = viewModel::clearCache,
+                                    )
                                 }
-                            },
-                        ) { destination ->
-                        when (destination) {
-                            Destination.VOICE_LAB -> VoiceLabScreen(
-                                models = models, profiles = profiles, history = history, generated = generated,
-                                busy = busy, selectedVoiceId = selectedVoiceId, selectedLanguage = selectedLanguage, speed = speed,
-                                onVoiceSelected = viewModel::selectVoice, onLanguageSelected = viewModel::selectLanguage,
-                                onGenerate = viewModel::generate, onPlay = viewModel::playGenerated,
-                                onPause = viewModel::pausePlayback, onStop = viewModel::stopPlayback,
-                                onSpeedChange = viewModel::setSpeed, onExport = viewModel::exportGenerated,
-                                onGoToStudio = { selected.value = Destination.STUDIO }, onGoToModels = { selected.value = Destination.MODELS },
-                            )
-                            Destination.STUDIO -> VoiceStudioScreen(
-                                profiles = profiles, selectedLanguage = selectedLanguage, activeVoiceId = selectedVoiceId, recording = recording, recordedUri = recordedUri,
-                                onLanguageSelected = viewModel::selectLanguage, onImport = viewModel::importVoice,
-                                onSetActive = viewModel::selectVoice, onRename = viewModel::renameVoice, onDelete = viewModel::deleteVoice,
-                                onStartRecording = viewModel::startRecording,
-                                onStopRecording = viewModel::stopRecording, onConsumeRecordedUri = viewModel::consumeRecordedUri,
-                            )
-                            Destination.PRONUNCIATION -> PronunciationLabScreen(
-                                rules = rules, selectedLanguage = selectedLanguage,
-                                onAdd = viewModel::addPronunciationRule,
-                                onToggle = viewModel::togglePronunciationRule,
-                                onDelete = viewModel::deletePronunciationRule,
-                            )
-                            Destination.MODELS -> ModelCenterScreen(
-                                models = models, busy = busy, importPreview = importPreview, memory = memory,
-                                inferenceThreads = settings.inferenceThreads,
-                                onInspectModel = viewModel::inspectModel, onConfirmImport = viewModel::confirmImport,
-                                onCancelImport = viewModel::cancelImport,
-                                onActivate = viewModel::activateModel, onDelete = viewModel::deleteModel,
-                            )
-                            Destination.SETTINGS -> SettingsScreen(
-                                settings = settings, diagnostics = diagnostics,
-                                onHaptics = viewModel::setHaptics, onAutoSave = viewModel::setAutoSaveHistory,
-                                onReduceMotion = viewModel::setReduceMotion, onInferenceThreads = viewModel::setInferenceThreads,
-                                onLoadDiagnostics = viewModel::loadDiagnostics, onClearDiagnostics = viewModel::clearDiagnostics,
-                                onClearHistory = viewModel::clearHistory, onClearCache = viewModel::clearCache,
-                            )
+                            }
                         }
                     }
                 }
             }
         }
     }
-    }
-    }
 }
 
 @Composable
-private fun AppHeader(title: String, activeModel: com.syna.voicelab.domain.model.InstalledModel?) {
+private fun AppHeader(
+    title: String,
+    activeModel: com.syna.voicelab.domain.model.InstalledModel?,
+    selectedLanguage: String,
+    engineStatusLoaded: Boolean,
+) {
     Surface(color = SynaColors.Background.copy(alpha = 0.97f), tonalElevation = 0.dp) {
         Column(
             Modifier
@@ -230,19 +289,35 @@ private fun AppHeader(title: String, activeModel: com.syna.voicelab.domain.model
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(SynaColors.Cyan.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(SynaColors.Cyan.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = SynaColors.Cyan, modifier = Modifier.size(21.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Text("SYNA", color = SynaColors.Cyan, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 1.4.sp)
                     Text(" VOICE LAB", color = SynaColors.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 0.6.sp)
                 }
-                StatusPill("OFFLINE FIRST", good = true)
+                StatusPill(if (engineStatusLoaded) "ENGINE LOADED" else "OFFLINE FIRST", good = true)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(title, color = SynaColors.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(activeModel?.manifest?.displayName ?: "No model installed", color = SynaColors.Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        LanguageRouting.engineLabelForCode(selectedLanguage),
+                        color = SynaColors.CyanSoft,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                    Text(
+                        activeModel?.manifest?.displayName ?: "No model installed",
+                        color = SynaColors.Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

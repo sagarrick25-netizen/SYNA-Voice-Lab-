@@ -40,7 +40,7 @@ class ModelPackageInstaller(context: Context, private val json: Json) {
             sourceBytes > 0 -> sourceBytes * 4
             else -> 256L * 1024 * 1024
         }
-        val required = estimatedExtracted + SafeZip.INSTALL_RESERVE_BYTES
+        val required = maxOf(estimatedExtracted + SafeZip.INSTALL_RESERVE_BYTES, MIN_FREE_INTERNAL_BYTES)
         val available = StatFs(modelsRoot.absolutePath).availableBytes
         return ModelImportPreview(
             sourceName = sourceName,
@@ -52,11 +52,16 @@ class ModelPackageInstaller(context: Context, private val json: Json) {
     }
 
     fun install(uri: Uri): InstalledModel {
+        val available = StatFs(modelsRoot.absolutePath).availableBytes
+        require(available >= MIN_FREE_INTERNAL_BYTES) {
+            "At least 512 MB of free internal storage is required before installing a model package; " +
+                "this device has ${available / (1024 * 1024)} MB available."
+        }
         val staging = File(modelsRoot, ".import-${System.nanoTime()}").apply { mkdirs() }
         try {
             resolver.openInputStream(uri)?.use { input ->
                 require(staging.usableSpace > SafeZip.INSTALL_RESERVE_BYTES) {
-                    "Not enough free internal storage to safely import a model package."
+                    "Not enough free internal storage to safely import a model package. At least 512 MB of working space is required."
                 }
                 SafeZip.extract(input, staging)
             } ?: error("Unable to open the selected model package.")
@@ -90,4 +95,8 @@ class ModelPackageInstaller(context: Context, private val json: Json) {
         val index = cursor.getColumnIndex(OpenableColumns.SIZE)
         if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else -1L
     } ?: -1L
+
+    companion object {
+        const val MIN_FREE_INTERNAL_BYTES = 512L * 1024 * 1024
+    }
 }

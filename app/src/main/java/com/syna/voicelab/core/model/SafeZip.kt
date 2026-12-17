@@ -12,7 +12,8 @@ import java.util.zip.ZipInputStream
 object SafeZip {
     const val MAX_ENTRIES = 2_000
     const val MAX_UNCOMPRESSED_BYTES = 2_684_354_560L
-    const val INSTALL_RESERVE_BYTES = 128L * 1024 * 1024
+    /** At least 512 MB free internal storage is required before installing any model package. */
+    const val INSTALL_RESERVE_BYTES = 512L * 1024 * 1024
 
     data class Summary(
         val entries: Int,

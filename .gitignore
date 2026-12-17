@@ -58,3 +58,10 @@ generated_audio/**
 
 # Downloaded, checksum-verified native runtime; fetched by Gradle on first build.
 app/libs/sherpa-onnx-2.0.4.aar
+
+# Downloaded MNN 3.6.1 runtime libraries (fetched/verified at build time; never commit).
+app/src/main/jniLibs/
+# DhVaani converted model weights and binary assets are user-imported only.
+*.mnn
+mel_fb.bin
+vocos_head.bin

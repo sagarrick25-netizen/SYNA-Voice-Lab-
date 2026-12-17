@@ -10,6 +10,7 @@ import com.syna.voicelab.data.db.VoiceProfileDao
 import com.syna.voicelab.data.db.VoiceProfileEntity
 import com.syna.voicelab.domain.model.InstalledModel
 import com.syna.voicelab.domain.model.ModelManifest
+import com.syna.voicelab.domain.model.TtsEngineType
 import com.syna.voicelab.domain.model.VoiceProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -47,10 +48,41 @@ class VoiceRepository(
     suspend fun deleteHistory(id: String) = history.delete(id)
     suspend fun clearHistory() = history.clear()
 
-    private fun VoiceProfileEntity.toDomain() = VoiceProfile(id, displayName, samplePath, originalSamplePath, sampleRateHz, durationMs, transcript, languageCode, consentConfirmed, createdAtEpochMs)
-    private fun VoiceProfile.toEntity() = VoiceProfileEntity(id, displayName, samplePath, originalSamplePath, sampleRateHz, durationMs, transcript, languageCode, consentConfirmed, createdAtEpochMs)
+    private fun VoiceProfileEntity.toDomain() = VoiceProfile(
+        id = id,
+        displayName = displayName,
+        samplePath = samplePath,
+        originalSamplePath = originalSamplePath,
+        sampleRateHz = sampleRateHz,
+        durationMs = durationMs,
+        transcript = transcript,
+        languageCode = languageCode,
+        consentConfirmed = consentConfirmed,
+        createdAtEpochMs = createdAtEpochMs,
+        ttsEngine = ttsEngine?.let { value -> runCatching { TtsEngineType.valueOf(value) }.getOrNull() },
+        modelVersion = modelVersion,
+        validationState = validationState,
+    )
+
+    private fun VoiceProfile.toEntity() = VoiceProfileEntity(
+        id = id,
+        displayName = displayName,
+        samplePath = samplePath,
+        originalSamplePath = originalSamplePath,
+        sampleRateHz = sampleRateHz,
+        durationMs = durationMs,
+        transcript = transcript,
+        languageCode = languageCode,
+        consentConfirmed = consentConfirmed,
+        createdAtEpochMs = createdAtEpochMs,
+        ttsEngine = ttsEngine?.name,
+        modelVersion = modelVersion,
+        validationState = validationState,
+    )
+
     private fun InstalledModelEntity.toDomainOrNull(): InstalledModel? = runCatching {
         InstalledModel(json.decodeFromString<ModelManifest>(manifestJson), directoryPath, installedAtEpochMs, isActive)
     }.getOrNull()
+
     private fun InstalledModel.toEntity() = InstalledModelEntity(manifest.id, json.encodeToString(ModelManifest.serializer(), manifest), directoryPath, installedAtEpochMs, isActive)
 }

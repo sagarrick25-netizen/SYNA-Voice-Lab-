@@ -3,28 +3,68 @@
 ## Local build prerequisites
 
 - JDK 17
-- Android Studio / Android SDK Platform 36
+- Android SDK Platform 36
 - Android Build Tools 36.0.0
-- Gradle 8.13
-- Network access for Gradle/Maven dependencies and the checksum-pinned sherpa-onnx Android runtime AAR on first build
+- Android NDK `27.2.12479018`
+- CMake `3.22.1`
+- Gradle 8.13 launcher (`./gradlew`, checksum-pinned bootstrap)
+- Network access for Gradle/Maven dependencies and the checksum-pinned
+  sherpa-onnx 2.0.4 AAR and MNN 3.6.1 ARM64 libraries on first build
 
 Run:
 
 ```bash
-./gradlew clean
-./gradlew test
-./gradlew lint
-./gradlew assembleDebug
+./gradlew :app:compileDebugKotlin
+./gradlew :app:testDebugUnitTest
+./gradlew :app:lintDebug
+./gradlew :app:assembleDebug
 ```
 
-The `gradlew` launcher bootstraps the pinned Gradle distribution and verifies its official SHA-256 checksum. Android SDK installation remains the developer's responsibility.
+The `gradlew` launcher downloads and SHA-256 verifies Gradle 8.13 when the
+standard wrapper JAR is absent. Android SDK installation remains the developer's
+responsibility.
 
 ## Current scope
 
-Implemented in this foundation: Kotlin/Compose adaptive navigation, core screens, local Room/DataStore persistence, model ZIP import validation, voice sample import and normalization, WAV/MediaCodec decoding, sherpa-onnx PocketTTS/ZipVoice adapter, WAV export, local diagnostics, and privacy-oriented defaults.
+Implemented in the repository (hybrid update pending fresh CI/device run):
 
-Not yet acceptance-tested here: full Android Gradle build, installation on a physical device, native ONNX model load, reference-conditioned generation with real model weights, output listening/quality, memory/thermal benchmarks, microphone recording, localization, and release signing.
+- Kotlin/Compose adaptive navigation and existing dark/cyan styling.
+- Manual language selector (`PocketTTS — English`, `DhVaani — Hindi / Bengali
+  (Experimental)`, `Hinglish — Experimental`), engine indicator, language/
+  engine-scoped voice selector and profiles, explicit Hinglish opt-in warning.
+- Core screens, local Room v2/DataStore persistence, model ZIP preview/import
+  validation, voice sample import and 24 kHz mono PCM16 normalization,
+  WAV/MediaCodec decoding, WAV export, local diagnostics and privacy defaults.
+- Common `TtsEngine` abstraction; sherpa-onnx PocketTTS/ZipVoice adapter;
+  DhVaani MNN JNI backend (`app/src/main/cpp/`) with ARM64-only packaging;
+  `VoiceCloningEngine` single-engine mutex orchestrator with cancellation and
+  unhealthy/OOM recovery.
+- Pinned model/runtime checksums, exact DhVaani total bytes, optional
+  `model.json` validation, v1.0 rejection, 512 MB free-storage install gate.
+- DhVaani-specific memory planning estimates, low-memory default, 2-thread
+  default, 8 steps default, bounded chunking, manual unload and
+  `onTrimMemory` unload (no `android:largeHeap`).
+- JVM tests for routing, package contracts, memory policy/estimates, Unicode
+  normalization, pronunciation rules and chunking.
+- Docs/licensing (`README.md`, `MODEL_LICENSES.md`, `THIRD_PARTY_NOTICES.md`)
+  and benchmark datasets/protocol.
+- GitHub Actions CI covering Kotlin compile, unit tests, lint, native C++
+  compile, ARM64 ABI/packaging verification, dependency check and debug APK.
+
+Not yet verified after the hybrid changes:
+
+- Fresh local or CI Gradle test/lint/APK/native build result.
+- Installation/launch on the target OPPO K14x 5G (Android 15, 4 GB RAM) and
+  physical DhVaani load, Hindi/Bengali/Hinglish inference.
+- Actual Android memory/thermal/battery numbers and listening quality.
+- Microphone recording and instrumentation tests on device.
+- DhVaani upstream/conversion revision alignment and legal review.
 
 ## Release gate
 
-Do not call the app production-ready until a compatible model package passes actual reference-conditioned inference on supported devices, offline tests pass, the model license is reviewed, and Android lint/instrumentation tests are clean.
+Do not call the app production-ready or claim Hindi/Bengali/Hinglish support
+until the CI build succeeds, a compatible DhVaani package is verified on physical
+devices with permission to use the weights, the non-commercial license is
+respected, audio quality is listened to, stable memory/thermal behavior is
+measured, and model licenses are reviewed. Never commit weights, ZIPs, voice
+samples, build outputs, downloads or secrets.

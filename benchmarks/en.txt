@@ -1,0 +1,4 @@
+Good morning, this is a short local speech test.
+The quick brown fox jumps over the lazy dog.
+Please confirm that this voice is clear and easy to understand.
+This longer sentence checks that generation stays stable when the script contains more than one clause and several ordinary words.

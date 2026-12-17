@@ -1,148 +1,162 @@
 # Model package setup
 
-No model weights are bundled in this repository. Model import is user initiated and local. This phase supports the English PocketTTS INT8 package only.
+No model weights are bundled in this repository. Model import is user initiated
+and local; the app has no `INTERNET` permission. Two package contracts exist:
+English PocketTTS INT8 and experimental DhVaani-0.5 MNN v1.1.
 
-## Package layout
+## Common package rules
 
-A ZIP package must contain `syna-model.json` at its root and every file named in the manifest. The app rejects path traversal, duplicate paths, missing files, empty files, checksum mismatches, unsupported manifest schemas, and ZIPs exceeding its extraction safety limits.
+A model ZIP must contain `syna-model.json` at its root and every file named in
+the manifest. The installer rejects path traversal, duplicate paths, missing or
+empty files, checksum mismatches, unsupported schemas, oversized archives,
+unknown/invalid v1.0 DhVaani conversions and ZIPs with insufficient free space.
+Installation is previewed first and requires at least **512 MB free internal
+storage** (plus working space) before extraction. Files are staged and then
+moved into app-private `files/models/<id>/`. The SD card is only an import
+source. The package must not contain executable scripts.
 
-Model files are installed under app-private `files/models/<id>/`. The package must not contain executable scripts.
+Model Center shows source/estimated/available storage in the preview dialog and
+records validation results, pinned checksums and license warnings. The UI never
+shows `MODEL READY` for unsupported or un-opted-in routes.
 
-## Preparing the official English PocketTTS package
-
-Use the reproducible shell script. It does not use Python.
+## PocketTTS English INT8
 
 ```bash
 sh scripts/prepare-pockettts-model.sh
 ```
 
-The script:
+The script (shell-only, no Python):
 
 1. Downloads the official archive from
    `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2`.
 2. Requires SHA-256
-   `f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293`
-   and refuses to continue on a mismatch.
-3. Lists the archive before extraction and rejects absolute paths, backslash paths, and `..` traversal.
-4. Verifies the seven required model files plus `LICENSE` and `README.md`.
-5. Copies `LICENSE` and `README.md` into the package.
-6. Writes a real `syna-model.json` with the source archive digest and a SHA-256 for every packaged file.
-7. Produces `models/syna-pockettts-english.zip`.
+   `f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293`.
+3. Rejects absolute paths, backslash paths and `..` traversal.
+4. Verifies seven required files plus `LICENSE` and `README.md`.
+5. Copies `LICENSE` and `README.md`, writes real per-file SHA-256 values into
+   `syna-model.json`, and produces `models/syna-pockettts-english.zip`.
 
-To reuse an already downloaded and verified archive without downloading again:
+Reuse a verified archive with:
 
 ```bash
 SYNA_POCKETTTS_ARCHIVE=/path/to/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2 \
   sh scripts/prepare-pockettts-model.sh /path/to/output-directory
 ```
 
-The generated ZIP is about 199 MB of model files (the source archive is about 98 MB). The ZIP and all model weights are excluded from Git. Do not commit them.
+The seven model files total `198,313,229` bytes. The manifest uses:
+`engine: "pocket"`, `supportedLanguages: ["en"]`,
+`requiresReferenceTranscript: false`, `sampleRateHz: 24000`, `numSteps: 5`,
+`minimumRamMb: 3072`. Generation pins `temperature=0.7`, `chunk_size=15` and
+`max_reference_audio_len=10`; the app passes `numSteps=5` and 2 threads by
+default. Reference transcript is not required.
 
-### English-only manifest used by the script
+## DhVaani-0.5 MNN v1.1 (experimental, non-commercial)
 
-```json
-{
-  "schemaVersion": 1,
-  "id": "pockettts-english-int8-2026-01-26",
-  "displayName": "PocketTTS English INT8",
-  "engine": "pocket",
-  "modelVersion": "int8-2026-01-26",
-  "license": "CC-BY-4.0 (model weights); Apache-2.0 (export code)",
-  "attribution": "Kyutai PocketTTS; ONNX export by KevinAHM; sherpa-onnx archive by k2-fsa",
-  "sourceUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2",
-  "sourceArchiveSha256": "f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293",
-  "supportedLanguages": ["en"],
-  "requiresReferenceTranscript": false,
-  "sampleRateHz": 24000,
-  "numSteps": 5,
-  "minimumRamMb": 3072,
-  "files": {
-    "pocketLmFlow": "lm_flow.int8.onnx",
-    "pocketLmMain": "lm_main.int8.onnx",
-    "pocketEncoder": "encoder.onnx",
-    "pocketDecoder": "decoder.int8.onnx",
-    "pocketTextConditioner": "text_conditioner.onnx",
-    "pocketVocabJson": "vocab.json",
-    "pocketTokenScoresJson": "token_scores.json"
-  },
-  "checksums": {
-    "lm_flow.int8.onnx": "<sha256>",
-    "lm_main.int8.onnx": "<sha256>",
-    "encoder.onnx": "<sha256>",
-    "decoder.int8.onnx": "<sha256>",
-    "text_conditioner.onnx": "<sha256>",
-    "vocab.json": "<sha256>",
-    "token_scores.json": "<sha256>",
-    "LICENSE": "<sha256>",
-    "README.md": "<sha256>"
-  }
-}
+Pinned conversion: `Bbkblo/DhVaani-0.5-MNN` revision
+`9ecccbbba2d6269dc083ab1975800de8b0dbe1c1`, model version `1.1-mnn-3.6.1`,
+runtime MNN `3.6.1` (ARM64 CPU). Upstream `ARTPARK-IISc/DhVaani-0.5` metadata
+pins revision `582a342b3eb310f973a8e0af06798b453234b6ab`; revision alignment
+with the conversion is unverified. The v1.0 conversion is rejected because the
+MNNConvert ONNX QDQ path produced silence; v1.1 was rebuilt from the fp32 ONNX
+export with `mnnconvert --weightQuantBits 8 --weightQuantAsym`.
+
+Required six files (total `145,643,949` bytes):
+
+| File | Approx size | Pinned SHA-256 |
+| --- | ---: | --- |
+| `text_encoder_int8.mnn` | ~5.8 MB | `8c0fbd7879696a9d684e3cbe692ac2b0c270f3e1602bc28408bfef68a0444087` |
+| `fm_decoder_int8.mnn` | ~119 MB | `82db32d59c9bb704f3960db3601660d5526ddc3c2aec7e5c61f923c56ce6144d` |
+| `vocoder_backbone.mnn` | ~13 MB | `3334fd7a07b61b794fa540d1b1e8b738ac79b062128768c6229eaf9dffabfd8c` |
+| `mel_fb.bin` | ~205 KB | `11ac0227ea00a0b7e8722cd73711b5beac95971362e26404e8d9b3ea62235ddd` |
+| `vocos_head.bin` | ~2.1 MB | `dee985ae540e38f47f4cf6d5b4d6dc0916244e3b47ea72aabb6aa9cef31533d5` |
+| `tokens.txt` | ~8 KB | `5ab10f795d0231bcc800defc1213cec4d0bf59b840711daa67e51ab318b38cf8` |
+| optional `model.json` | 697 B | `6aa1712ffa270a6f01885bdb51b2f466cf758e9489f62146faeb4113fc27dfaf` |
+
+Prepare from a local directory containing those files (no download by the
+script or app):
+
+```bash
+sh scripts/prepare-dhvaani-model.sh /path/to/verified-dhvaani-v1.1-files
 ```
 
-PocketTTS uses reference audio only; `requiresReferenceTranscript` must be `false`. The engine applies the official example generation values: `numSteps = 5`, `temperature = 0.7`, and `chunk_size = 15`.
+The script verifies each file, exact required total bytes and optional
+`model.json`, adds `NOTICE.txt`, writes a `syna-model.json` with
+`engine: "dhvaani"`, `modelVersion: "1.1-mnn-3.6.1"`,
+`supportedLanguages: ["hi", "bn"]`, `requiresReferenceTranscript: true`,
+`sampleRateHz: 24000`, `numSteps: 8`, `minimumRamMb: 3072`, pinned checksums,
+`license` containing `CC-BY-NC`, attribution and non-commercial notes, and emits
+`models/syna-dhvaani-0.5-hi-bn-mnn-3.6.1-v1.1.zip`.
 
-### License note
+**License warning:** upstream DhVaani-0.5 weights are CC-BY-NC-4.0,
+experimental and non-commercial only. Community repository metadata marked
+Apache-2.0 does not override the weights license. Never bundle DhVaani weights
+in a commercial release; see `MODEL_LICENSES.md` and `THIRD_PARTY_NOTICES.md`.
 
-The official archive README says the model weights are CC-BY-4.0 (inherited from Kyutai PocketTTS) and the export code is Apache-2.0. The archive `LICENSE` is the CC-BY-4.0 text. Preserve both files. Commercial redistribution has not been independently cleared here; review the preserved license files and obtain legal guidance before distributing weights in a commercial product. See `docs/MODEL_LICENSE_REPORT.md`.
+### MNN runtime fetch
+
+`app/build.gradle.kts` downloads the pinned MNN 3.6.1 ARM64 archive
+during build (`downloadMnnLibs`), verifies archive SHA-256
+`46dc7e86d45b8d4e957db81d2603e0b7f6c9ce9b84092ffdcee1b843cbfc9d71` and each
+extracted library, and stores them in ignored `app/src/main/jniLibs/`.
+Reproduce manually with:
+
+```bash
+sh scripts/fetch-mnn-android.sh
+# or: SYNA_MNN_ARCHIVE=/path/to/archive.zip sh scripts/fetch-mnn-android.sh
+```
 
 ## Reference audio behavior
 
-The sherpa-onnx PocketTTS implementation accepts `GenerationConfig.referenceAudio` plus `referenceSampleRate` and resamples the reference to the model's own rate. The app stores imported speech as normalized mono PCM16 at 24 kHz and passes that exact rate to the runtime, so the declared and actual rates match.
-
-PocketTTS defaults to a 10-second maximum reference length and keeps only the first 10 seconds. To avoid silent truncation, the app:
-
-- rejects PocketTTS reference clips longer than 10 seconds with a clear error,
-- disables generation and warns in Voice Lab when a PocketTTS profile is longer than 10 seconds,
-- pins `max_reference_audio_len = 10` in the generation config so the runtime limit matches the app validation.
-
-The general voice-profile importer still accepts 3–30 second samples for future engines; PocketTTS users must import a shorter English sample. The official Kotlin example uses `numSteps = 5` with `temperature = 0.7` and `chunk_size = 15`, which the app also applies.
+- **PocketTTS (English):** the voice-profile importer keeps the existing 3–30 s
+  rule (clips >10 s are flagged and generation is disabled with a clear message;
+  they are not silently trimmed). Runtime `max_reference_audio_len = 10` is
+  pinned so runtime/UI limits match. Reference transcript is not required.
+- **DhVaani (Hindi/Bengali/Hinglish):** clean single-speaker audio **3–10 s**,
+  normalized mono PCM16 at 24 kHz; exact non-empty transcript required. Import
+  rejects <3 s, >10 s, silent samples and blank transcripts. `DhVaani` treats
+  reference conditioning as guidance, not training, and makes no cross-engine
+  speaker identity claim.
+- Profiles are language/engine-specific (`ttsEngine`, `modelVersion`,
+  `validationState`) and stored per unique UUID sample directory; existing
+  samples and assets (for example `Best Voice 1.wav`) are never overwritten.
 
 ## Import flow
 
-1. Prepare or obtain `syna-pockettts-english.zip`.
-2. Place it on internal storage or an SD card. The SD card is only an import source; runtime files are copied into app-private internal storage.
-3. In Model Center, tap **Import model package (.zip)** and select the ZIP.
-4. Review the estimated internal storage requirement and available internal storage, then confirm.
-5. The app inspects the archive, extracts into a staging directory, checks the manifest, required files, and declared SHA-256 values, then activates the model if no model is active.
-6. In Voice Lab, import a consented reference sample you own or are authorized to use.
-7. Run one short sentence first. Then try a longer script and watch device memory and temperature.
-
-The app never silently downloads or updates weights. No model is loaded in the background; model files are validated and loaded only when generation starts.
+1. Prepare or obtain the ZIP on internal storage or an SD card.
+2. In Model Center, tap **Import model package (.zip)** and select the ZIP.
+3. Review source size, estimated internal storage needed and available internal
+   storage; at least 512 MB free is required. Confirm.
+4. The app extracts into staging, checks manifest/files/checksums, and installs
+   into `files/models/<id>/`.
+5. In Voice Studio select the language/route and import a consented reference
+   sample (with exact transcript for DhVaani/Hinglish).
+6. In Voice Lab select language, voice, keep defaults (2 threads, low-memory
+   mode ON, 8 DhVaani steps), and generate one short sentence first.
 
 ## Device guidance for a 4 GB phone
 
-- Start with two CPU threads. The thread count is configurable in Settings.
-- Use a clear English reference clip of 10 seconds or less. The app rejects longer clips instead of letting the runtime silently discard audio after the first 10 seconds. The general voice-profile importer still accepts 3–30 second clips for other engines, so import a shorter sample when using PocketTTS.
-- Keep the first test script short (one sentence).
-- Close memory-heavy apps before importing or generating.
-- Generation runs off the UI thread and is serialized; a second request cannot overlap the native engine.
-- Cache and history can be cleared from Settings; installed models and voice profiles remain until explicitly removed.
+- Keep 2 CPU threads and low-memory mode ON. Never load PocketTTS and DhVaani
+  together; the orchestrator unloads the previous engine.
+- Published upstream DhVaani Linux x86 planning estimates for a 4 s utterance:
+  ~1433 MB default / ~1154 MB low-memory peak RSS (~20% less RAM, ~24% slower).
+  These are not Android measurements; the 4 GB target remains at risk until
+  physically measured.
+- Close memory-heavy apps; use Unload engine in Model Center; memory pressure
+  triggers unload instead of keeping native weights resident.
+- Use short scripts first; generation is chunked and serialized, and
+  cancellation stops via progress callbacks without corrupting cache state.
+- No `android:largeHeap`; no background model preload; cache/history can be
+  cleared from Settings.
 
-## ZipVoice manifest example
+## Device evaluation checklist
 
-The upstream `k2-fsa/ZipVoice` pretrained weights are marked CC-BY-NC. Do not ship this package in a commercial product without resolving the exact model license with the rights holder.
-
-```json
-{
-  "schemaVersion": 1,
-  "id": "zipvoice-distill-zh-en",
-  "displayName": "ZipVoice Distill Chinese + English",
-  "engine": "zipvoice",
-  "modelVersion": "distill-int8-zh-en-emilia",
-  "license": "CC-BY-NC",
-  "attribution": "k2-fsa / ZipVoice",
-  "sourceUrl": "https://huggingface.co/k2-fsa/ZipVoice",
-  "supportedLanguages": ["zh", "en"],
-  "requiresReferenceTranscript": true,
-  "sampleRateHz": 24000,
-  "numSteps": 4,
-  "files": {
-    "zipvoiceTokens": "tokens.txt",
-    "zipvoiceEncoder": "encoder.int8.onnx",
-    "zipvoiceDecoder": "decoder.int8.onnx",
-    "zipvoiceVocoder": "vocos_24khz.onnx",
-    "zipvoiceLexicon": "lexicon.txt"
-  },
-  "notes": "The transcript must match the reference audio exactly."
-}
-```
+- Verify package provenance, checksum, license and attribution.
+- Verify every manifest path/checksum and reference rules.
+- Test English/Hindi/Bengali separately; test Hinglish only under explicit
+  opt-in and label results experimental.
+- Measure load time, wall time/RTF, peak native/RSS memory, Java heap, free RAM,
+  thermal throttling, battery drain and listening quality using
+  `docs/BENCHMARKING.md` and `benchmarks/`.
+- Do not infer accelerator (NNAPI/QNN/GPU) benefit without physical testing;
+  current builds use CPU only.
+- Test airplane mode after installation.

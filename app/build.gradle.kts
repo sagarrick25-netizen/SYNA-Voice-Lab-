@@ -3,6 +3,7 @@ import java.io.File
 import java.net.URL
 import java.net.URLConnection
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -15,6 +16,7 @@ plugins {
 android {
     namespace = "com.syna.voicelab"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.syna.voicelab"
@@ -28,6 +30,24 @@ android {
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+
+        ndk {
+            // MNN 3.6.1 prebuilt runtime and the custom JNI backend target ARM64.
+            abiFilters += listOf("arm64-v8a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -66,6 +86,11 @@ android {
                 "/META-INF/AL2.0",
                 "/META-INF/LGPL2.1"
             )
+        }
+        jniLibs {
+            // The verified MNN prebuilt archive ships libc++_shared.so; the
+            // CMake build also references the NDK STL. Keep one copy per ABI.
+            pickFirsts += setOf("**/libc++_shared.so")
         }
     }
 
@@ -189,4 +214,99 @@ val downloadSherpaAar by tasks.registering {
 
 tasks.named("preBuild").configure {
     dependsOn(downloadSherpaAar)
+}
+
+// Official MNN 3.6.1 Android prebuilt runtime (ARM64 CPU).
+// The archive contains only shared libraries; MNN headers and LICENSE are
+// pinned in app/src/main/cpp/mnn. The downloaded libraries are not committed.
+val mnnArchiveName = "mnn_3.6.1_android_armv7_armv8_cpu_opencl_vulkan.zip"
+val mnnArchiveSha256 = "46dc7e86d45b8d4e957db81d2603e0b7f6c9ce9b84092ffdcee1b843cbfc9d71"
+val mnnArchiveRoot = "mnn_3.6.1_android_armv7_armv8_cpu_opencl_vulkan/arm64-v8a"
+val mnnLibSha256 = mapOf(
+    "libMNN.so" to "c91fb9e65ef45477406583cf374978c61713318893f6af473aecdafed4c17f60",
+    "libMNN_Express.so" to "9ca5408083d241b4aa63f69194d845615b3fc5ed83bd47fce90c820b22093b69",
+    "libc++_shared.so" to "f9992c4ba6b7c5a716e3a202fceb1ce029d6a2b0605838ac6b3219f489dd7970",
+)
+val mnnJniDir = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
+val mnnArchiveFile = layout.buildDirectory.file("downloads/$mnnArchiveName")
+
+fun fileSha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+}
+
+val downloadMnnLibs by tasks.registering {
+    description = "Download and verify pinned MNN 3.6.1 ARM64 libraries for DhVaani."
+    outputs.files(mnnLibSha256.keys.map { File(mnnJniDir.asFile, it) })
+
+    doLast {
+        val destination = mnnJniDir.asFile.apply { mkdirs() }
+        fun libsValid(): Boolean = mnnLibSha256.all { (name, expected) ->
+            val file = File(destination, name)
+            file.isFile && fileSha256(file) == expected
+        }
+        if (libsValid()) return@doLast
+
+        val archive = mnnArchiveFile.get().asFile
+        val override = System.getenv("SYNA_MNN_ARCHIVE")
+        if (!archive.isFile || fileSha256(archive) != mnnArchiveSha256) {
+            archive.parentFile.mkdirs()
+            val part = File(archive.parentFile, archive.name + ".part")
+            try {
+                if (!override.isNullOrBlank()) {
+                    val source = File(override)
+                    check(source.isFile) { "SYNA_MNN_ARCHIVE does not point to a file: $override" }
+                    source.copyTo(part, overwrite = true)
+                } else {
+                    val connection: URLConnection = URL(
+                        "https://github.com/alibaba/MNN/releases/download/3.6.1/$mnnArchiveName"
+                    ).openConnection()
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 180_000
+                    connection.getInputStream().use { input ->
+                        part.outputStream().buffered().use { output -> input.copyTo(output) }
+                    }
+                }
+                check(fileSha256(part) == mnnArchiveSha256) {
+                    "Downloaded MNN 3.6.1 archive failed SHA-256 verification. Delete ${archive.absolutePath} and rebuild."
+                }
+                check(part.renameTo(archive)) { "Could not move the verified MNN archive into place." }
+            } finally {
+                part.delete()
+            }
+        }
+
+        check(fileSha256(archive) == mnnArchiveSha256) {
+            "MNN archive failed SHA-256 verification."
+        }
+        ZipFile(archive).use { zip ->
+            mnnLibSha256.forEach { (name, expected) ->
+                val entry = zip.getEntry("$mnnArchiveRoot/$name")
+                    ?: error("MNN archive is missing $mnnArchiveRoot/$name")
+                val target = File(destination, name)
+                zip.getInputStream(entry).use { input ->
+                    target.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
+                check(fileSha256(target) == expected) {
+                    "Extracted MNN library $name failed SHA-256 verification."
+                }
+            }
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(downloadMnnLibs)
+}
+
+tasks.matching { it.name.startsWith("configureCMake") }.configureEach {
+    dependsOn(downloadMnnLibs)
 }

@@ -15,6 +15,12 @@ data class VoiceProfileEntity(
     val languageCode: String,
     val consentConfirmed: Boolean,
     val createdAtEpochMs: Long,
+    /** TTS engine this language-specific profile was validated for. */
+    val ttsEngine: String? = null,
+    /** Model revision active when the profile was validated, when available. */
+    val modelVersion: String? = null,
+    /** Local validation state (validated, needs_transcript, unvalidated). */
+    val validationState: String = "validated",
 )
 
 @Entity(tableName = "installed_models")

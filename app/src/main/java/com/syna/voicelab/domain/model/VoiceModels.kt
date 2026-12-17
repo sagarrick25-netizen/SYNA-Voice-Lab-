@@ -4,7 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class TtsEngineType { @SerialName("pocket") POCKET, @SerialName("zipvoice") ZIPVOICE }
+enum class TtsEngineType {
+    @SerialName("pocket") POCKET,
+    @SerialName("zipvoice") ZIPVOICE,
+    @SerialName("dhvaani") DHVAANI,
+}
 
 @Serializable
 data class ModelManifest(
@@ -41,6 +45,12 @@ data class ModelFiles(
     val zipvoiceDecoder: String? = null,
     val zipvoiceVocoder: String? = null,
     val zipvoiceLexicon: String? = null,
+    val dhvaaniTextEncoder: String? = null,
+    val dhvaaniFmDecoder: String? = null,
+    val dhvaaniVocoderBackbone: String? = null,
+    val dhvaaniMelFb: String? = null,
+    val dhvaaniVocosHead: String? = null,
+    val dhvaaniTokens: String? = null,
 )
 
 data class InstalledModel(
@@ -61,7 +71,19 @@ data class VoiceProfile(
     val languageCode: String,
     val consentConfirmed: Boolean,
     val createdAtEpochMs: Long,
-)
+    /** Engine this language-specific profile was validated for. */
+    val ttsEngine: TtsEngineType? = null,
+    /** Model revision active when the profile was created, when available. */
+    val modelVersion: String? = null,
+    /** Local validation state recorded when the profile was saved. */
+    val validationState: String = VALIDATION_VALIDATED,
+) {
+    companion object {
+        const val VALIDATION_VALIDATED = "validated"
+        const val VALIDATION_NEEDS_TRANSCRIPT = "needs_transcript"
+        const val VALIDATION_UNVALIDATED = "unvalidated"
+    }
+}
 
 data class GenerationRequest(
     val text: String,
@@ -71,6 +93,12 @@ data class GenerationRequest(
     val referenceTranscript: String? = null,
     val speed: Float = 1.0f,
     val threadCount: Int = 2,
+    /** Explicit opt-in for the experimental Hinglish mode. Never set automatically. */
+    val experimentalHinglish: Boolean = false,
+    /** Optional per-request denoising step override (DhVaani default is 8). */
+    val numSteps: Int? = null,
+    /** Low-memory native execution (default true for the 4 GB target device). */
+    val lowMemoryMode: Boolean = true,
 )
 
 data class GeneratedSpeech(

@@ -9,19 +9,26 @@ import com.syna.voicelab.core.audio.WaveFile
 import com.syna.voicelab.core.model.ModelImportPreview
 import com.syna.voicelab.data.db.GenerationEntity
 import com.syna.voicelab.data.db.PronunciationRuleEntity
+import com.syna.voicelab.domain.model.AppLanguageRoute
 import com.syna.voicelab.domain.model.GeneratedSpeech
+import com.syna.voicelab.domain.model.GenerationRequest
 import com.syna.voicelab.domain.model.InstalledModel
+import com.syna.voicelab.domain.model.LanguageRouting
+import com.syna.voicelab.domain.model.TtsEngineType
 import com.syna.voicelab.domain.model.VoiceProfile
-import com.syna.voicelab.engine.DeviceMemorySnapshot
 import com.syna.voicelab.domain.usecase.PronunciationReplacement
 import com.syna.voicelab.domain.usecase.TextProcessing
+import com.syna.voicelab.engine.DeviceMemorySnapshot
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +40,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val history = container.repository.observeHistory().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val rules = container.repository.observeRules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val settings = container.settings.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.syna.voicelab.core.storage.AppSettings())
+    val engineStatus = container.engine.status
 
     private val _generated = MutableStateFlow<GeneratedSpeech?>(null)
     val generated: StateFlow<GeneratedSpeech?> = _generated.asStateFlow()
@@ -42,6 +50,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+    private val _progress = MutableStateFlow<String?>(null)
+    val progress: StateFlow<String?> = _progress.asStateFlow()
     private val _diagnostics = MutableStateFlow("")
     val diagnostics: StateFlow<String> = _diagnostics.asStateFlow()
     private val _recording = MutableStateFlow(false)
@@ -52,6 +62,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val selectedVoiceId: StateFlow<String?> = _selectedVoiceId.asStateFlow()
     private val _selectedLanguage = MutableStateFlow("en")
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
+    private val _hinglishOptIn = MutableStateFlow(false)
+    val hinglishOptIn: StateFlow<Boolean> = _hinglishOptIn.asStateFlow()
     private val _speed = MutableStateFlow(1f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
     private val _importPreview = MutableStateFlow<ModelImportPreview?>(null)
@@ -59,10 +71,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _memory = MutableStateFlow(container.memoryGuard.snapshot())
     val memory: StateFlow<DeviceMemorySnapshot> = _memory.asStateFlow()
     private var pendingImportUri: Uri? = null
+    private var currentJob: Job? = null
 
     init {
         viewModelScope.launch {
-            container.settings.settings.collect { _selectedVoiceId.value = it.activeVoiceId }
+            container.settings.settings.collect { stored ->
+                _selectedVoiceId.value = stored.activeVoiceId
+                val route = LanguageRouting.routeFor(stored.appLanguage)
+                if (route != null && !_busy.value) _selectedLanguage.value = route.code
+            }
         }
     }
 
@@ -71,16 +88,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startRecording() = launchOperation("Starting microphone recording…") {
         withContext(Dispatchers.IO) { container.voiceRecorder.start() }
         _recording.value = true
-        _message.value = "Recording started. Keep the sample clear and stop within 30 seconds."
+        _message.value = "Recording started. Keep the sample clear and stop within 10 seconds."
     }
     fun stopRecording() = launchOperation("Finalizing recording…") {
         _recordedUri.value = withContext(Dispatchers.IO) { container.voiceRecorder.stop() }
         _recording.value = false
         _message.value = "Recording ready. Confirm consent and save it as a profile."
     }
-    fun selectLanguage(code: String) { _selectedLanguage.value = code }
+    fun selectLanguage(code: String) {
+        val route = LanguageRouting.routeFor(code) ?: return
+        _selectedLanguage.value = route.code
+        if (route != AppLanguageRoute.HINGLISH) _hinglishOptIn.value = false
+        viewModelScope.launch { container.settings.setLanguage(route.code) }
+    }
+    fun setHinglishOptIn(enabled: Boolean) { _hinglishOptIn.value = enabled }
     fun setSpeed(value: Float) { _speed.value = value.coerceIn(0.7f, 1.4f); container.player.setSpeed(_speed.value) }
     fun dismissMessage() { _message.value = null; _error.value = null }
+    fun cancelOperation() {
+        currentJob?.cancel()
+        _message.value = "Cancelling current operation…"
+    }
 
     fun inspectModel(uri: Uri) {
         viewModelScope.launch {
@@ -92,7 +119,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingImportUri = uri
                 _importPreview.value = preview
                 _memory.value = container.memoryGuard.snapshot()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 container.diagnostics.record("MODEL", error.message ?: "Model package inspection failed", error)
@@ -143,13 +170,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importVoice(uri: Uri, name: String, transcript: String, consentConfirmed: Boolean) = launchOperation("Processing reference audio…") {
+        val route = LanguageRouting.routeFor(_selectedLanguage.value)
+            ?: error("Choose a supported language before importing a voice sample.")
+        val model = LanguageRouting.resolveModel(models.value, route.code)
         val profile = withContext(Dispatchers.IO) {
-            container.voiceSamples.import(uri, name, _selectedLanguage.value, transcript, consentConfirmed)
+            container.voiceSamples.import(
+                uri = uri,
+                displayName = name,
+                languageCode = route.code,
+                transcript = transcript,
+                consentConfirmed = consentConfirmed,
+                ttsEngine = route.engine,
+                modelVersion = model?.manifest?.modelVersion,
+            )
         }
         container.repository.saveProfile(profile)
         _selectedVoiceId.value = profile.id
         container.settings.setActiveVoiceId(profile.id)
-        _message.value = "Voice profile '${profile.displayName}' saved privately on this device."
+        _message.value = "Voice profile '${profile.displayName}' saved privately on this device for ${LanguageRouting.engineLabel(route)}."
     }
 
     fun renameVoice(profile: VoiceProfile, newName: String) = launchOperation("Renaming voice profile…") {
@@ -174,26 +212,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun generate(text: String, referenceTranscript: String) = launchOperation("Generating locally…") {
         _memory.value = container.memoryGuard.snapshot()
-        val model = container.repository.activeModel() ?: error("Install and activate a compatible model first.")
-        val voiceId = _selectedVoiceId.value ?: profiles.value.firstOrNull()?.id
-            ?: error("Import a voice sample and create a profile first.")
-        val voice = container.repository.profile(voiceId) ?: error("Selected voice profile no longer exists.")
-        val normalized = TextProcessing.normalize(text)
+        val route = LanguageRouting.routeFor(_selectedLanguage.value)
+            ?: error("Choose English, Hindi, Bengali or explicit experimental Hinglish.")
+        if (route == AppLanguageRoute.HINGLISH && !_hinglishOptIn.value) {
+            error("Hinglish is experimental and not natively supported. Enable the explicit Hinglish opt-in before generating.")
+        }
+        // Never silently fall back to a model for a different engine or language.
+        val model = LanguageRouting.resolveModel(models.value, route.code)
+            ?: error(LanguageRouting.missingModelMessage(route.code))
+        val compatibleProfiles = LanguageRouting.profilesFor(profiles.value, route.code)
+        val voice = compatibleProfiles.firstOrNull { it.id == _selectedVoiceId.value }
+            ?: compatibleProfiles.firstOrNull()
+            ?: error("Import and validate a ${route.shortLabel} voice profile in Voice Studio first.")
+
+        val normalized = if (route == AppLanguageRoute.HINGLISH) {
+            TextProcessing.normalizeHinglish(text)
+        } else {
+            TextProcessing.normalize(text)
+        }
         require(normalized.isNotBlank()) { "Enter text before generating speech." }
-        val applicableRules = rules.value.filter { it.languageCode == _selectedLanguage.value }
-            .map { PronunciationReplacement(it.source, it.replacement, it.enabled, it.caseInsensitive) }
-        val spokenText = TextProcessing.applyPronunciationRules(normalized, applicableRules)
-        val transcript = referenceTranscript.takeIf { model.manifest.requiresReferenceTranscript } ?: voice.transcript
+        val applicableRules = rules.value
+            .filter { it.enabled && LanguageRouting.ruleLanguageMatches(it.languageCode, route.code) }
+            .map {
+                PronunciationReplacement(
+                    source = it.source,
+                    replacement = it.replacement,
+                    enabled = it.enabled,
+                    caseInsensitive = it.caseInsensitive,
+                    languageCode = it.languageCode,
+                )
+            }
+        val spokenText = TextProcessing.applyPronunciationRules(normalized, applicableRules, route.code)
+        require(spokenText.isNotBlank()) {
+            "The script became empty after pronunciation rules. Check the saved rules for this language."
+        }
+        val requiresTranscript = model.manifest.requiresReferenceTranscript || route.engine == TtsEngineType.DHVAANI
+        val transcript = referenceTranscript.trim().takeIf { it.isNotEmpty() }
+            ?: voice.transcript?.trim()?.takeIf { it.isNotEmpty() }
+        if (requiresTranscript) {
+            require(transcript != null) {
+                "${LanguageRouting.engineLabel(route)} requires the exact non-empty transcript of the reference audio."
+            }
+        }
+        _progress.value = "Preparing local engine…"
         val speech = container.engine.generate(
-            com.syna.voicelab.domain.model.GenerationRequest(
+            GenerationRequest(
                 text = spokenText,
-                languageCode = _selectedLanguage.value,
+                languageCode = route.code,
                 model = model,
                 voice = voice,
                 referenceTranscript = transcript,
+                // Playback speed is applied by PcmAudioPlayer; generation stays at 1.0x
+                // so the saved WAV and history are independent of the playback slider.
                 speed = 1.0f,
                 threadCount = settings.value.inferenceThreads,
+                experimentalHinglish = route == AppLanguageRoute.HINGLISH && _hinglishOptIn.value,
+                numSteps = if (route.engine == TtsEngineType.DHVAANI) settings.value.dhvaaniSteps else null,
+                lowMemoryMode = settings.value.lowMemoryMode,
             ),
+            onProgress = { progress -> _progress.value = progress },
         )
         _generated.value = speech
         val id = UUID.randomUUID().toString()
@@ -201,10 +278,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val output = File(getApplication<Application>().filesDir, "generated_audio/$id.wav").apply { parentFile?.mkdirs() }
             withContext(Dispatchers.IO) { output.writeBytes(WaveFile.writePcm16(speech.samples, speech.sampleRateHz)) }
             container.repository.saveHistory(
-                GenerationEntity(id, text, spokenText, _selectedLanguage.value, model.manifest.id, voice.id, output.absolutePath, speech.durationMs, System.currentTimeMillis()),
+                GenerationEntity(id, text, spokenText, route.code, model.manifest.id, voice.id, output.absolutePath, speech.durationMs, System.currentTimeMillis()),
             )
         }
-        _message.value = "Generation complete. Audio remains on this device."
+        _message.value = "Generation complete with ${LanguageRouting.engineLabel(route)}. Audio remains on this device."
+    }
+
+    fun unloadEngine() = launchOperation("Unloading engine…") {
+        withContext(Dispatchers.IO) { container.engine.unload() }
+        _message.value = "Engine unloaded. Installed models and voice profiles remain on this device."
     }
 
     fun playGenerated() { _generated.value?.let { runCatching { container.player.play(it, _speed.value) }.onFailure { error -> _error.value = error.message } } }
@@ -223,8 +305,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addPronunciationRule(language: String, source: String, replacement: String) = launchOperation("Saving pronunciation rule…") {
         require(source.isNotBlank() && replacement.isNotBlank()) { "Both the original phrase and pronunciation are required." }
-        container.repository.saveRule(PronunciationRuleEntity(UUID.randomUUID().toString(), language, source.trim(), replacement.trim(), true, true))
-        _message.value = "Pronunciation rule saved."
+        val canonicalLanguage = LanguageRouting.canonicalLanguageTag(language)
+        require(LanguageRouting.routeFor(canonicalLanguage) != null) {
+            "Use a supported language tag: en, en-US, hi, hi-IN, bn, bn-IN or hinglish."
+        }
+        container.repository.saveRule(
+            PronunciationRuleEntity(
+                id = UUID.randomUUID().toString(),
+                languageCode = canonicalLanguage,
+                source = source.trim(),
+                replacement = replacement.trim(),
+                enabled = true,
+                caseInsensitive = true,
+            ),
+        )
+        _message.value = "Pronunciation rule saved for $canonicalLanguage."
     }
 
     fun togglePronunciationRule(rule: PronunciationRuleEntity, enabled: Boolean) = launchOperation("Updating rule…") {
@@ -239,6 +334,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setInferenceThreads(count: Int) = viewModelScope.launch {
         container.settings.setInferenceThreads(count)
         _message.value = "CPU thread count set to ${count.coerceIn(1, 4)}. The engine reloads on the next generation."
+    }
+    fun setLowMemoryMode(enabled: Boolean) = viewModelScope.launch {
+        container.settings.setLowMemoryMode(enabled)
+        _memory.value = container.memoryGuard.snapshot()
+        _message.value = if (enabled) "Low-memory DhVaani mode enabled; the engine reloads on the next generation."
+            else "Standard-memory DhVaani mode enabled; more RAM is required and the engine reloads on the next generation."
+    }
+    fun setDhvaaniSteps(steps: Int) = viewModelScope.launch {
+        container.settings.setDhvaaniSteps(steps)
+        _message.value = "DhVaani inference steps set to ${steps.coerceIn(1, 50)}."
     }
 
     fun loadDiagnostics() { _diagnostics.value = container.diagnostics.readRecent().ifBlank { "No diagnostic events recorded." } }
@@ -257,24 +362,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchOperation(message: String, block: suspend () -> Unit) {
-        viewModelScope.launch {
-            if (_busy.value) return@launch
-            _busy.value = true
-            _message.value = message
-            _error.value = null
+        if (_busy.value) return
+        _busy.value = true
+        _message.value = message
+        _error.value = null
+        currentJob = viewModelScope.launch {
             try {
                 block()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
+                _message.value = "Operation cancelled. The engine was left in a safe state."
                 throw cancelled
             } catch (outOfMemory: OutOfMemoryError) {
                 _memory.value = container.memoryGuard.snapshot()
                 container.diagnostics.record("MEMORY", "Out of memory during operation", outOfMemory)
-                _error.value = "Not enough memory. Close other apps, lower the CPU thread count, and retry with a short sentence."
+                _error.value = "Not enough memory. Close other apps, lower the CPU thread count, keep low-memory mode on, and retry with a short sentence."
+                withContext(Dispatchers.IO) { runCatching { container.engine.unload() } }
             } catch (error: Throwable) {
                 container.diagnostics.record("APP", error.message ?: "Operation failed", error)
                 _error.value = error.message ?: "The operation failed."
             } finally {
+                _progress.value = null
                 _busy.value = false
+                currentJob = null
             }
         }
     }
@@ -282,7 +391,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         container.player.stop()
         container.voiceRecorder.cancel()
-        runCatching { container.engine.releaseNow() }
+        // Do not block the main thread waiting for a long native synthesis.
+        container.applicationScope.launch {
+            runCatching { container.engine.unload() }
+        }
         super.onCleared()
     }
 }

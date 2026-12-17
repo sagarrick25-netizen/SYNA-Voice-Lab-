@@ -14,28 +14,108 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Run unit tests
-        run: gradle test
+
+      - name: Validate shell-only model and runtime scripts
+        run: |
+          sh -n scripts/prepare-pockettts-model.sh
+          sh -n scripts/prepare-dhvaani-model.sh
+          sh -n scripts/fetch-mnn-android.sh
+
+      - name: Verify repository hygiene (no weights, ZIPs, AARs, secrets)
+        run: |
+          if git ls-files | grep -E '(\.mnn|\.onnx|\.bin|\.tar\.bz2|\.zip|\.aar|\.wav)$|(^|/)models/|(^|/)voice_samples/|(^|/)generated_audio/'; then
+            echo "Model weights, archives, samples or generated audio must not be tracked."
+            exit 1
+          fi
+          if git ls-files | grep -E '(^|/)(local\.properties|secrets\.properties|\.env|\.env\..*|keystore.*|.*\.jks)$'; then
+            echo "Local secrets or signing files must not be tracked."
+            exit 1
+          fi
+
+      - name: Compile Kotlin
+        run: gradle :app:compileDebugKotlin
+
+      - name: Run JVM unit tests
+        run: gradle :app:testDebugUnitTest
+
       - name: Run Android lint
-        run: gradle lint
+        run: gradle :app:lintDebug
+
+      - name: Compile native C++ backend (ARM64)
+        run: gradle :app:externalNativeBuildDebug
+
       - name: Build debug APK
-        run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+        run: gradle :app:assembleDebug
+
+      - name: Verify ARM64 ABI, native libs and packaging
+        run: |
+          set -eu
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          unzip -Z1 "$APK" > apk-entries.txt
+          echo "Native libraries packaged:"
+          grep '^lib/' apk-entries.txt || true
+          for lib in \
+            lib/arm64-v8a/libdhvaani.so \
+            lib/arm64-v8a/libMNN.so \
+            lib/arm64-v8a/libMNN_Express.so \
+            lib/arm64-v8a/libc++_shared.so \
+            lib/arm64-v8a/libsherpa-onnx-jni.so; do
+            if ! grep -qx "$lib" apk-entries.txt; then
+              echo "Missing expected native library: $lib"
+              exit 1
+            fi
+          done
+          if grep '^lib/' apk-entries.txt | grep -v '^lib/arm64-v8a/'; then
+            echo "Unexpected non-ARM64 ABI library packaged."
+            exit 1
+          fi
+          if grep -iE '(^|/)(models/|voice_samples/|generated_audio/|syna-model\.json$)|\.(mnn|onnx|bin|wav|zip|tar\.bz2)$' apk-entries.txt; then
+            echo "Model weights, packages, samples or generated audio must not be bundled in the APK."
+            exit 1
+          fi
+          if grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml; then
+            echo "The app must not declare INTERNET permission."
+            exit 1
+          fi
+          if grep -q 'largeHeap' app/src/main/AndroidManifest.xml; then
+            echo "The app must not enable android:largeHeap."
+            exit 1
+          fi
+          rm -f apk-entries.txt
+
+      - name: Check runtime dependencies resolve
+        run: gradle :app:dependencies --configuration debugRuntimeClasspath > dependencies.txt
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
         with:
           name: syna-voice-lab-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

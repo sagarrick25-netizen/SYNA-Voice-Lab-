@@ -1,116 +1,145 @@
 # OPPO K14x 5G physical-device test plan
 
-Target: OPPO K14x 5G, MediaTek Dimensity 6300, 4 GB RAM, ColorOS 15 / Android 15.
+Target: OPPO K14x 5G, MediaTek Dimensity 6300, 4 GB RAM, ColorOS 15 / Android 15
+(`lowMemory=true`).
 
-This plan has **not** been executed in the development environment. No latency, memory, thermal, or audio-quality result in this plan is a measured claim. Record real device results only after running the steps.
+This plan has **not** been executed in the development environment. No latency,
+memory, thermal or audio-quality result in this plan is a measured claim. Record
+real device results only after running the steps.
+
+## Scope limit (keep the device test small)
+
+Run only these six checks in one session, then stop:
+
+1. One UI/import/load test (one model at a time).
+2. One short Hindi generation.
+3. One short Bengali generation.
+4. One English PocketTTS regression.
+5. One controlled memory observation.
+6. One cleanup/unload test.
+
+Stop immediately if the device overheats, Android reports memory pressure, the
+app is killed or output becomes unstable. Fewer than 10 days of testing is
+acceptable once these checks are complete.
 
 ## Before testing
 
-- Install the debug APK from `app/build/outputs/apk/debug/app-debug.apk`.
-- Prepare `syna-pockettts-english.zip` with `scripts/prepare-pockettts-model.sh`.
-- Prepare one consented English reference clip of 3–10 seconds, recorded in a quiet room. PocketTTS rejects longer clips rather than trimming them silently.
-- Confirm the phone has at least 600 MB free internal storage for the model plus working space.
-- Keep the phone above 30% battery and unplugged from a charger during thermal observation.
-- Note the ColorOS build number and Android security patch level.
+- Install the debug APK from `app/build/outputs/apk/debug/app-debug.apk`
+  (package `com.syna.voicelab.debug`).
+- Prepare `syna-pockettts-english.zip` with
+  `scripts/prepare-pockettts-model.sh` and
+  `syna-dhvaani-0.5-hi-bn-mnn-3.6.1-v1.1.zip` with
+  `scripts/prepare-dhvaani-model.sh <verified-source-dir>`.
+- Prepare consented reference clips: one English 3–10 s, one Hindi 3–10 s and
+  one Bengali 3–10 s; record exact transcripts for Hindi and Bengali. Use a
+  quiet room and clean single speaker. Do not overwrite existing user samples
+  (for example `Best Voice 1.wav`).
+- Confirm at least 512 MB free internal storage (plus working space) before each
+  import; keep battery above 30% and unplugged during thermal observation.
+- Use Settings defaults: 2 CPU threads, low-memory mode ON, DhVaani steps 8.
 
-## Installation and import checks
+## 1. UI, import and one load test
 
-1. Launch the app. Confirm the dark/cyan UI renders without clipped status-bar content.
-2. Open Model Center. Confirm no model is installed and the import button is available.
-3. Copy the ZIP to internal storage, then repeat from an SD card if one is available.
-4. Tap Import, select the ZIP, and confirm the dialog shows source size, estimated internal storage, and available internal storage.
-5. Confirm the SD card is described as an import source only.
-6. Confirm import succeeds and the model shows `ACTIVE`, `File validation: passed`, and the expected file-checksum status.
-7. Confirm the license note and CC-BY-4.0 attribution are visible.
-8. Remove the model and confirm its files are deleted; import it again.
+1. Launch the app; confirm dark/cyan UI and navigation render without clipped
+   status-bar content.
+2. Model Center: confirm no model is installed; check language/engine labels
+   `PocketTTS — English`, `DhVaani — Hindi / Bengali (Experimental)`,
+   `Hinglish — Experimental`, and DhVaani non-commercial warning/checksums.
+3. Import PocketTTS and DhVaani packages one at a time; confirm preview shows
+   source/estimated/available storage and rejects corrupted/tampered ZIPs with
+   no partial install.
+4. Confirm model cards show `ACTIVE`/`INSTALLED`, license/attribution,
+   validation and checksum status. Confirm files are app-private
+   (`files/models/<id>/`) and no weights are bundled in the APK.
+5. Voice Studio: import English 3–10 s (no transcript), Hindi 3–10 s + exact
+   transcript, Bengali 3–10 s + exact transcript. Confirm blank transcript and
+   >10 s / <3 s (for DhVaani) are rejected clearly, and profile language/engine
+   tags are separate.
+6. Tap Generate once with the engine unloaded and confirm lazy load, progress,
+   and engine status `LOADED` for only the selected engine.
 
-## Failure-path checks
+## 2–4. Language regression checks
 
-1. Select a non-ZIP file. Confirm a clear error and no partial install.
-2. Select a ZIP without `syna-model.json`. Confirm rejection.
-3. Select a ZIP with a manifest that omits one required file. Confirm rejection.
-4. Select a ZIP whose declared SHA-256 does not match its file. Confirm rejection and no activation.
-5. Fill internal storage below the reserve limit and confirm import is blocked before extraction.
-6. Rotate the phone and background the app during import. Confirm no crash and no partially activated model.
+For each route: select the matching language and voice, keep 2 threads and
+low-memory ON, generate one short sentence, listen, export WAV.
 
-## Voice sample checks
+1. **Hindi (DhVaani):** generate one short Hindi sentence from `benchmarks/hi.txt`
+   with its exact transcript. Confirm non-empty, plausible-duration, intelligible
+   output or record the exact failure. Confirm engine did not load PocketTTS.
+2. **Bengali (DhVaani):** unload Hindi/engine if needed, select Bengali voice and
+   generate one short Bengali sentence from `benchmarks/bn.txt`. Confirm output
+   or record failure honestly.
+3. **English regression (PocketTTS):** unload DhVaani, select English and a
+   3–10 s English profile, generate one short sentence from `benchmarks/en.txt`.
+   Confirm existing PocketTTS behavior still works, playback, WAV export and
+   history. Confirm DhVaani is not loaded simultaneously.
+4. **Hinglish:** do not include in the six core checks unless needed. If
+   optionally tested, enable the explicit opt-in checkbox, confirm the warning,
+   generate one line from `benchmarks/hinglish_experimental.txt`, and label the
+   result experimental/non-native. If opt-in is off, generation must be blocked.
 
-1. Import a 3-second mono reference sample. Confirm normalization and profile creation.
-2. Try a sample shorter than 3 seconds and one longer than 30 seconds. Confirm clear rejection.
-3. Import an 11–30 second clip, activate PocketTTS, and confirm Voice Lab marks the reference as too long and disables generation with an explicit message.
-4. Delete a profile and confirm its sample file and derived history are removed.
-5. Confirm generation is disabled when the model or reference audio is missing.
+## 5. One controlled memory observation
 
-## First inference on the OPPO K14x 5G
-
-Use Settings → Inference performance → **2 threads**.
-
-1. Enter one short English sentence (for example, eight to twelve words).
-2. Tap Generate. Confirm the UI stays responsive and a progress indicator appears.
-3. Confirm the result appears with duration and sample rate.
-4. Play the result and confirm intelligible, non-empty English speech.
-5. Export WAV to a user-selected destination and verify the file opens in another player.
-6. Repeat with a 30–60 word script and confirm sentence-by-sentence generation completes.
-
-Record before each run:
+1. Unload engine from Model Center; confirm status `UNLOADED`.
+2. Open several memory-heavy apps, return, and observe Model Center/Voice Lab
+   memory warnings and that generation refuses or unloads safely instead of
+   crashing.
+3. Record before/during/after for one short DhVaani low-memory generation:
 
 ```bash
-adb shell dumpsys meminfo com.syna.voicelab | head -40
+adb shell dumpsys meminfo com.syna.voicelab.debug | head -40
 adb shell cat /proc/meminfo | head -20
-```
-
-Record during and after generation:
-
-```bash
 adb logcat -c
 # run generation, then:
-adb logcat -d | grep -iE 'syna|sherpa|onnx|lowmemory|ActivityManager' | tail -200
-adb shell dumpsys meminfo com.syna.voicelab | head -40
+adb logcat -d | grep -iE 'syna|dhvaani|MNN|lowmemory|ActivityManager' | tail -200
+adb shell dumpsys meminfo com.syna.voicelab.debug | head -40
+adb shell dumpsys thermalservice | head -40
 ```
 
-Measure wall-clock time from tapping Generate to the result appearing with a stopwatch or screen recording. Do not estimate from progress animations.
+Compare with the published upstream Linux x86 planning estimate (~1154 MB
+low-memory / ~1433 MB default peak RSS for a 4 s utterance) — do not report the
+estimate as an Android measurement. Record real PSS/native heap/Java heap/free
+RAM, battery temperature and wall-clock time. Stop if the device overheats,
+reports memory pressure, or kills the app.
 
-## Concurrency and lifecycle checks
+## 6. Cleanup / unload test
 
-1. Tap Generate twice quickly. Confirm only one generation runs and the second tap is ignored while busy.
-2. Start generation, leave Voice Lab, and return. Confirm no crash and the app reports the request state honestly.
-3. Start generation and rotate the phone. Confirm the app does not crash and any cancelled request is reported.
-4. Background the app during generation, then return. Confirm the engine can be reused or cleanly reloaded.
-5. Remove the active model while no generation is running, then start a generation. Confirm a clear "install a model" error.
+1. Tap Unload engine; confirm status returns to `UNLOADED` and memory is
+   released (record post-unload `dumpsys meminfo`).
+2. Start generation and cancel; confirm cancellation is reported and next
+   generation reloads/reuses cleanly without crash.
+3. Rotate/background the app during a short run; confirm no crash and honest
+   state. Trigger `onTrimMemory` by opening heavy apps; confirm engine unloads.
+4. Remove one model while unloaded; confirm its app-private files are deleted.
+   Delete a test profile; confirm sample files and derived history are removed.
+5. Confirm no audio/script/profile/model data left the device (airplane mode
+   test after import; app has no `INTERNET` permission).
 
-## Memory-pressure and thermal checks
+## Acceptance criteria (hybrid update)
 
-1. Open several memory-heavy apps, then return and attempt generation. Confirm the memory warning or a clear failure instead of a crash.
-2. Repeat generation five times with two threads and observe:
-   - free RAM after each run,
-   - device temperature,
-   - whether ColorOS kills the app,
-   - whether output remains non-empty.
-3. Switch to four threads and repeat one short and one longer script. Compare completion time, memory, and heat. Treat this as observation, not a recommendation.
-4. Confirm the app never loads the model at startup or in the background.
-
-## Acceptance criteria
-
-- The app installs and launches on ColorOS 15 / Android 15.
-- The official English PocketTTS package imports only after path, required-file, and checksum validation.
-- Model Center displays model state, validation, license, storage estimate, and memory warnings.
-- Voice Lab displays model/reference readiness, generation progress, playback, export, and clear errors.
-- Two-thread inference produces non-empty intelligible English output on the physical device.
-- No concurrent native generation occurs.
-- Cancellation and model removal do not crash the app or leave the engine in an unusable state.
-- No audio, script, profile, or model data leaves the device.
-- No fabricated performance number is entered into the project documentation.
+- Debug APK installs and launches on ColorOS 15 / Android 15.
+- PocketTTS package validates and English regression still works.
+- DhVaani package validates pinned v1.1 checksums/total bytes, rejects v1.0 or
+  tampered files, shows non-commercial warning, and imports/loads independently.
+- Hindi and Bengali each produce non-empty intelligible speech on device (or
+  failure is documented honestly).
+- Hinglish stays blocked without explicit opt-in and is clearly experimental.
+- Only one engine is ever loaded; low-memory defaults are active; no crash on
+  memory pressure; unload/cancel/remove leave a safe state.
+- No weights/audio leave the device; no fabricated performance number is added
+  to docs.
 
 ## Results to record
 
-Use a table like this with real measurements only:
+Use real measurements only; leave cells blank when not measured.
 
-| Case | Script length | Threads | Result | Wall-clock time | Peak app memory | Notes |
-| --- | ---: | ---: | --- | ---: | ---: | --- |
-| First short run | 10 words | 2 |  |  |  |  |
-| Medium run | 50 words | 2 |  |  |  |  |
-| Four-thread run | 50 words | 4 |  |  |  |  |
-| Repeat run 5 | 50 words | 2 |  |  |  |  |
-| Memory-pressure run | 10 words | 2 |  |  |  |  |
+| Check | Route/script | Threads/steps/lowMem | Load time | Wall time / RTF | Peak PSS | Native heap | Java heap | Temp/battery | Listening result | Notes |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| UI/import/load |  |  |  |  |  |  |  |  | n/a |  |
+| Short Hindi | hi line 1 | 2 / 8 / on |  |  |  |  |  |  |  |  |
+| Short Bengali | bn line 1 | 2 / 8 / on |  |  |  |  |  |  |  |  |
+| English regression | en line 1 | 2 / - / on |  |  |  |  |  |  |  |  |
+| Memory observation |  | 2 / 8 / on |  |  |  |  |  |  | n/a |  |
+| Cleanup/unload | n/a |  |  |  |  |  |  |  | n/a |  |
 
 If tests cannot be run, state that explicitly. Do not invent device results.
