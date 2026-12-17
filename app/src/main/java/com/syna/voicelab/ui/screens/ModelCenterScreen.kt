@@ -90,8 +90,8 @@ fun ModelCenterScreen(
                     color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "Download/import: this app has no INTERNET permission and never downloads weights. Obtain the verified v1.1 package ZIP (or create one with scripts/prepare-dhvaani-model.sh), then use Import model package below. " +
-                        "The package must total exactly ${DhvaaniModelSpec.REQUIRED_TOTAL_BYTES} bytes across six required files.",
+                    "Package import: this app has no INTERNET permission and never downloads weights. Obtain the verified v1.1 package ZIP (or create one with scripts/prepare-dhvaani-model.sh), then use Import model package below. " +
+                        "The ZIP must contain syna-model.json at its root and the six required files must total exactly ${DhvaaniModelSpec.REQUIRED_TOTAL_BYTES} bytes.",
                     color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
@@ -106,9 +106,9 @@ fun ModelCenterScreen(
                         color = SynaColors.Muted, style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                Text(
-                    "Optional model.json SHA-256: ${DhvaaniModelSpec.OPTIONAL_MODEL_JSON_SHA256}. " +
-                        "v1.0 conversions are rejected because that conversion produced silence. Upstream weights are CC-BY-NC-4.0 non-commercial; do not bundle them in a commercial release.",
+                Text("Required ZIP-root manifest: syna-model.json (schemaVersion 1, engine \"dhvaani\", modelVersion \"1.1-mnn-3.6.1\", CC-BY-NC license, hi/bn languages, requiresReferenceTranscript=true, 24 kHz, 8 steps, pinned checksums). " +
+                    "Optional pinned conversion metadata: model.json, SHA-256 ${DhvaaniModelSpec.OPTIONAL_MODEL_JSON_SHA256}; when declared, its checksum must match. " +
+                    "v1.0 conversions are rejected because that conversion produced silence. Upstream weights are CC-BY-NC-4.0 non-commercial; do not bundle them in a commercial release.",
                     color = SynaColors.Warning, style = MaterialTheme.typography.labelSmall,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -171,7 +171,7 @@ fun ModelCenterScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("Inference is unavailable until a compatible package is imported.", color = SynaColors.Text, fontWeight = FontWeight.Medium)
                     Text("PocketTTS expected files: lm_flow.int8.onnx, lm_main.int8.onnx, encoder.onnx, decoder.int8.onnx, text_conditioner.onnx, vocab.json and token_scores.json. Reference audio is required; no reference transcript is required.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("DhVaani expected files: text_encoder_int8.mnn, fm_decoder_int8.mnn, vocoder_backbone.mnn, mel_fb.bin, vocos_head.bin and tokens.txt (optional model.json). Reference audio of 3–10 s and its exact non-empty transcript are required.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("DhVaani ZIP requirements: syna-model.json at the ZIP root, then text_encoder_int8.mnn, fm_decoder_int8.mnn, vocoder_backbone.mnn, mel_fb.bin, vocos_head.bin and tokens.txt (optional pinned model.json). Reference audio of 3–10 s and its exact non-empty transcript are required.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         } else {
@@ -236,7 +236,7 @@ fun ModelCenterScreen(
         item {
             SynaCard {
                 Text("Package contract", color = SynaColors.Text, fontWeight = FontWeight.SemiBold)
-                Text("PocketTTS stores seven ONNX/JSON files and uses reference audio only. DhVaani stores the six pinned v1.1 MNN/asset files (optional model.json), requires 24 kHz mono PCM16 reference audio of 3–10 s and a non-empty exact transcript, and rejects v1.0 conversions. Packages are rejected for path traversal, duplicate entries, excessive size, missing files, invalid manifests or declared SHA-256 mismatches. Installing requires at least 512 MB free internal storage. Do not place model weights in Git.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Every model ZIP must contain syna-model.json at its root; a manifest only inside a nested folder is rejected. PocketTTS stores seven ONNX/JSON files and uses reference audio only. DhVaani stores the six pinned v1.1 MNN/asset files plus optional model.json conversion metadata, requires 24 kHz mono PCM16 reference audio of 3–10 s and a non-empty exact transcript, and rejects v1.0 conversions. Packages are rejected for path traversal, duplicate entries, excessive size, missing files, invalid manifests or declared SHA-256 mismatches. Installing requires at least 512 MB free internal storage. Do not place model weights in Git.", color = SynaColors.Muted, style = MaterialTheme.typography.bodySmall)
                 Text("License note: PocketTTS archive contains a CC-BY-4.0 LICENSE and README; commercial redistribution has not been independently cleared. DhVaani-0.5 upstream weights are CC-BY-NC-4.0 non-commercial and experimental only. Review THIRD_PARTY_NOTICES.md and MODEL_LICENSES.md before distribution.", color = SynaColors.Warning, style = MaterialTheme.typography.labelSmall)
             }
         }

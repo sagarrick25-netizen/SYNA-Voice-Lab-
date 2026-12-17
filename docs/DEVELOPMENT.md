@@ -39,8 +39,9 @@ Implemented in the repository (hybrid update pending fresh CI/device run):
   DhVaani MNN JNI backend (`app/src/main/cpp/`) with ARM64-only packaging;
   `VoiceCloningEngine` single-engine mutex orchestrator with cancellation and
   unhealthy/OOM recovery.
-- Pinned model/runtime checksums, exact DhVaani total bytes, optional
-  `model.json` validation, v1.0 rejection, 512 MB free-storage install gate.
+- Pinned model/runtime checksums, exact DhVaani total bytes, mandatory root
+  `syna-model.json` package manifest, optional `model.json` conversion-metadata
+  validation, v1.0 rejection, 512 MB free-storage install gate.
 - DhVaani-specific memory planning estimates, low-memory default, 2-thread
   default, 8 steps default, bounded chunking, manual unload and
   `onTrimMemory` unload (no `android:largeHeap`).

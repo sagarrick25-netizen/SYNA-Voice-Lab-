@@ -5,9 +5,7 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
 import com.syna.voicelab.domain.model.InstalledModel
-import com.syna.voicelab.domain.model.ModelManifest
 import java.io.File
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
 data class ModelImportPreview(
@@ -59,17 +57,12 @@ class ModelPackageInstaller(context: Context, private val json: Json) {
         }
         val staging = File(modelsRoot, ".import-${System.nanoTime()}").apply { mkdirs() }
         try {
-            resolver.openInputStream(uri)?.use { input ->
+            val manifest = resolver.openInputStream(uri)?.use { input ->
                 require(staging.usableSpace > SafeZip.INSTALL_RESERVE_BYTES) {
                     "Not enough free internal storage to safely import a model package. At least 512 MB of working space is required."
                 }
-                SafeZip.extract(input, staging)
+                ModelPackageImporter.import(input, staging, json)
             } ?: error("Unable to open the selected model package.")
-
-            val manifestFile = File(staging, ModelPackageContract.MANIFEST_FILE_NAME)
-            require(manifestFile.isFile) { "Package is missing ${ModelPackageContract.MANIFEST_FILE_NAME} at its root." }
-            val manifest = json.decodeFromString<ModelManifest>(manifestFile.readText())
-            ModelPackageContract.validateFileSet(manifest, staging)
             val destination = File(modelsRoot, manifest.id)
             require(!destination.exists()) {
                 "A model with id '${manifest.id}' is already installed. Remove it before replacing."

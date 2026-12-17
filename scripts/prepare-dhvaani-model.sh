@@ -178,6 +178,15 @@ else
     ( cd "$STAGE" && zip -X -q -9 "$ZIP" syna-model.json NOTICE.txt $MODEL_FILES )
 fi
 unzip -tq "$ZIP" >/dev/null
+unzip -Z1 "$ZIP" > "$WORK/zip-entries.txt"
+grep -qx "syna-model.json" "$WORK/zip-entries.txt" || die \
+    "generated ZIP is missing syna-model.json at its root."
+if grep -E '(^|/)syna-model\.json$' "$WORK/zip-entries.txt" | grep -vqx "syna-model\.json"; then
+    die "generated ZIP contains syna-model.json outside its root."
+fi
+if grep -q '/' "$WORK/zip-entries.txt"; then
+    die "generated ZIP contains nested paths; package files must be at the ZIP root."
+fi
 mv "$ZIP" "$OUTPUT_DIR/$OUTPUT_NAME"
 
 printf 'Created: %s\n' "$OUTPUT_DIR/$OUTPUT_NAME"

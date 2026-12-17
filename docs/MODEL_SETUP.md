@@ -6,8 +6,11 @@ English PocketTTS INT8 and experimental DhVaani-0.5 MNN v1.1.
 
 ## Common package rules
 
-A model ZIP must contain `syna-model.json` at its root and every file named in
-the manifest. The installer rejects path traversal, duplicate paths, missing or
+A model ZIP must contain `syna-model.json` at its root (never only inside a
+nested directory) and every file named in that package manifest. `syna-model.json`
+is the mandatory package manifest that the importer decodes and validates;
+`model.json` is a different, optional pinned DhVaani conversion-metadata file,
+not a package manifest. The installer rejects path traversal, duplicate paths, missing or
 empty files, checksum mismatches, unsupported schemas, oversized archives,
 unknown/invalid v1.0 DhVaani conversions and ZIPs with insufficient free space.
 Installation is previewed first and requires at least **512 MB free internal
@@ -80,12 +83,15 @@ sh scripts/prepare-dhvaani-model.sh /path/to/verified-dhvaani-v1.1-files
 ```
 
 The script verifies each file, exact required total bytes and optional
-`model.json`, adds `NOTICE.txt`, writes a `syna-model.json` with
-`engine: "dhvaani"`, `modelVersion: "1.1-mnn-3.6.1"`,
-`supportedLanguages: ["hi", "bn"]`, `requiresReferenceTranscript: true`,
-`sampleRateHz: 24000`, `numSteps: 8`, `minimumRamMb: 3072`, pinned checksums,
-`license` containing `CC-BY-NC`, attribution and non-commercial notes, and emits
-`models/syna-dhvaani-0.5-hi-bn-mnn-3.6.1-v1.1.zip`.
+`model.json`, adds `NOTICE.txt`, writes the mandatory `syna-model.json`
+package manifest at the ZIP root with `engine: "dhvaani"`,
+`modelVersion: "1.1-mnn-3.6.1"`, `supportedLanguages: ["hi", "bn"]`,
+`requiresReferenceTranscript: true`, `sampleRateHz: 24000`, `numSteps: 8`,
+`minimumRamMb: 3072`, pinned checksums, `license` containing `CC-BY-NC`,
+attribution and non-commercial notes, verifies the root manifest layout, and
+emits `models/syna-dhvaani-0.5-hi-bn-mnn-3.6.1-v1.1.zip`. A ZIP containing
+only the six weight files (or a nested manifest) is rejected as missing
+`syna-model.json` at its root.
 
 **License warning:** upstream DhVaani-0.5 weights are CC-BY-NC-4.0,
 experimental and non-commercial only. Community repository metadata marked

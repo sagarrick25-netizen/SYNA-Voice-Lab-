@@ -75,17 +75,19 @@ shows checksums, license and validation status.
   `sh scripts/prepare-pockettts-model.sh`.
 - **DhVaani-0.5 MNN v1.1:** pinned conversion revision
   `9ecccbbba2d6269dc083ab1975800de8b0dbe1c1` (v1.0 is rejected because it
-  produced silence); six required files total `145,643,949` bytes, optional
-  `model.json` pinned SHA-256. Prepare from a local verified source directory
-  with `sh scripts/prepare-dhvaani-model.sh <source-dir>`; the app never
-  downloads weights.
+  produced silence); six required files total `145,643,949` bytes. The ZIP must
+  contain `syna-model.json` at its root; optional `model.json` is pinned
+  conversion metadata (SHA-256 checked when present). Prepare locally from a
+  verified source directory with `sh scripts/prepare-dhvaani-model.sh <source-dir>`;
+  the app never downloads weights.
 - **MNN 3.6.1 runtime:** headers and Apache-2.0 license are pinned in
   `app/src/main/cpp/mnn/`; ARM64 libraries are fetched and SHA-256 verified at
   build time or via `sh scripts/fetch-mnn-android.sh`.
 
-Package rules: reject path traversal, duplicate entries, unsafe/oversized
-archives, missing/empty files, invalid manifests, checksum mismatches and v1.0
-DhVaani conversions. Require at least `512 MB` free internal storage before
+Package rules: every ZIP must contain the mandatory `syna-model.json` package
+manifest at its root (not inside a nested folder). The installer rejects path
+traversal, duplicate entries, unsafe/oversized archives, missing/empty files,
+invalid manifests, checksum mismatches and v1.0 DhVaani conversions. Require at least `512 MB` free internal storage before
 installing; preview source size/estimated internal bytes/available space first.
 PocketTTS and DhVaani checks preserve existing samples/assets and never
 overwrite `Best Voice 1.wav` or user assets.

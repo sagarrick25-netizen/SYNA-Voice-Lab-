@@ -121,16 +121,16 @@ object ModelPackageContract {
         requiredPaths(manifest).forEach { relative ->
             validateFile(canonicalRoot, relative)
         }
-        manifest.checksums.forEach { (relative, checksum) ->
-            val file = validateFile(canonicalRoot, relative)
-            require(sha256(file).equals(checksum, ignoreCase = true)) {
-                "SHA-256 mismatch for $relative. Re-import a verified model package."
-            }
-        }
         if (manifest.engine == TtsEngineType.DHVAANI) {
             val total = totalBytes(manifest, canonicalRoot)
             require(total == DhvaaniModelSpec.REQUIRED_TOTAL_BYTES) {
                 "DhVaani model files total $total bytes; the pinned v1.1 conversion requires ${DhvaaniModelSpec.REQUIRED_TOTAL_BYTES} bytes."
+            }
+        }
+        manifest.checksums.forEach { (relative, checksum) ->
+            val file = validateFile(canonicalRoot, relative)
+            require(sha256(file).equals(checksum, ignoreCase = true)) {
+                "SHA-256 mismatch for $relative. Re-import a verified model package."
             }
         }
     }

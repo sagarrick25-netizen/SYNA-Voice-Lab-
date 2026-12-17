@@ -36,8 +36,9 @@ Commercial redistribution of the weights has not been independently cleared.
   `46dc7e86d45b8d4e957db81d2603e0b7f6c9ce9b84092ffdcee1b843cbfc9d71`.
 - Required files: `text_encoder_int8.mnn`, `fm_decoder_int8.mnn`,
   `vocoder_backbone.mnn`, `mel_fb.bin`, `vocos_head.bin`, `tokens.txt`
-  (total `145,643,949` bytes); optional `model.json` (697 bytes, SHA-256
-  `6aa1712ffa270a6f01885bdb51b2f466cf758e9489f62146faeb4113fc27dfaf`).
+  (total `145,643,949` bytes) plus mandatory `syna-model.json` at the ZIP root.
+  Optional `model.json` conversion metadata is 697 bytes, SHA-256
+  `6aa1712ffa270a6f01885bdb51b2f466cf758e9489f62146faeb4113fc27dfaf`.
   Per-file pinned SHA-256 values are in `DhvaaniModelSpec.kt` and
   `docs/MODEL_SETUP.md`.
 
