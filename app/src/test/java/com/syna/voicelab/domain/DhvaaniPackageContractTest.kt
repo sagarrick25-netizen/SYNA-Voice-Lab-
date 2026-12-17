@@ -6,6 +6,7 @@ import com.syna.voicelab.domain.model.ModelFiles
 import com.syna.voicelab.domain.model.ModelManifest
 import com.syna.voicelab.domain.model.TtsEngineType
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,8 +103,25 @@ class DhvaaniPackageContractTest {
     @Test fun rejectsFileSetWhoseBytesDoNotMatchThePinnedChecksums() {
         val manifest = dhvaaniManifest()
         root.mkdirs()
-        ModelPackageContract.requiredPaths(manifest).forEach { name ->
-            File(root, name).writeText("not the pinned binary $name")
+        // Create six required files with EXACT pinned sizes but WRONG content.
+        // Using RandomAccessFile.setLength() to avoid allocating 145 MB.
+        val pinnedSizes = mapOf(
+            "text_encoder_int8.mnn" to 6_059_280L,
+            "fm_decoder_int8.mnn" to 123_923_996L,
+            "vocoder_backbone.mnn" to 13_333_808L,
+            "mel_fb.bin" to 209_324L,
+            "vocos_head.bin" to 2_109_476L,
+            "tokens.txt" to 8_065L,
+        )
+        pinnedSizes.forEach { (name, size) ->
+            File(root, name).apply {
+                parentFile?.mkdirs()
+                RandomAccessFile(this, "rw").use { raf ->
+                    raf.setLength(size)
+                }
+                // Write a few bytes of wrong content at the start so SHA-256 differs.
+                writeText("wrong content for $name")
+            }
         }
         val failure = runCatching { ModelPackageContract.validateFileSet(manifest, root) }.exceptionOrNull()
         assertTrue(failure is IllegalArgumentException)
