@@ -118,9 +118,10 @@ class DhvaaniPackageContractTest {
                 parentFile?.mkdirs()
                 RandomAccessFile(this, "rw").use { raf ->
                     raf.setLength(size)
+                    // Write a few bytes of wrong content at the start so SHA-256 differs.
+                    raf.seek(0)
+                    raf.write("wrong content for $name".toByteArray())
                 }
-                // Write a few bytes of wrong content at the start so SHA-256 differs.
-                writeText("wrong content for $name")
             }
         }
         val failure = runCatching { ModelPackageContract.validateFileSet(manifest, root) }.exceptionOrNull()
