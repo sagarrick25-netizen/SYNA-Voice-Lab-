@@ -50,7 +50,7 @@ class TextProcessingTest {
         assertEquals("Helo, world! Helo?", TextProcessing.applyPronunciationRules("Hello, world! HELLO?", rules, "en"))
         assertEquals("Sometimes", TextProcessing.applyPronunciationRules("Sometimes", rules, "en"))
         assertEquals("HelloWorld", TextProcessing.applyPronunciationRules("HelloWorld", rules, "en"))
-        assertEquals("Some", TextProcessing.applyPronunciationRules("Some", listOf(PronunciationReplacement("some", "sum")), "en"))
+        assertEquals("sum", TextProcessing.applyPronunciationRules("Some", listOf(PronunciationReplacement("some", "sum")), "en"))
         assertEquals("Something", TextProcessing.applyPronunciationRules("Something", listOf(PronunciationReplacement("some", "sum")), "en"))
     }
 
@@ -58,7 +58,7 @@ class TextProcessingTest {
         val insensitive = listOf(PronunciationReplacement("Hello", "Helo", languageCode = "en"))
         assertEquals("Helo Helo Helo", TextProcessing.applyPronunciationRules("HELLO hello Hello", insensitive, "en-US"))
         val sensitive = listOf(PronunciationReplacement("Hello", "Helo", caseInsensitive = false, languageCode = "en"))
-        assertEquals("HELLO Helo Hello", TextProcessing.applyPronunciationRules("HELLO Hello Hello", sensitive, "en"))
+        assertEquals("HELLO Helo Helo", TextProcessing.applyPronunciationRules("HELLO Hello Hello", sensitive, "en"))
     }
 
     @Test fun performsASinglePassWithNoCascadingReplacements() {
@@ -111,7 +111,7 @@ class TextProcessingTest {
         assertEquals("दोस्त", TextProcessing.applyPronunciationRules("दोस्त", rules, "hi"))
         assertEquals("বন্ধু", TextProcessing.applyPronunciationRules("বন্ধু", rules, "bn-IN"))
         assertEquals("Hello", TextProcessing.applyPronunciationRules("Hello", rules, "hi"))
-        assertEquals("Hello दोस्त", TextProcessing.applyPronunciationRules("Hello दोस्त", rules, "hinglish"))
+        assertEquals("Helo दोस्त", TextProcessing.applyPronunciationRules("Hello दोस्त", rules, "hinglish"))
         val hinglishOnly = listOf(PronunciationReplacement("Hello", "Helo", languageCode = "hinglish"))
         assertEquals("Hello", TextProcessing.applyPronunciationRules("Hello", hinglishOnly, "en"))
         assertEquals("Hello", TextProcessing.applyPronunciationRules("Hello", hinglishOnly, "hi"))
